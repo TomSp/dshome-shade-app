@@ -1,0 +1,14 @@
+/node_modules
+/.expo/
+/.android/
+/android/
+/build/
+/modules/*/android/build/
+/dist/
+/sdk/android-sdk/
+expo-env.d.ts
+*.jks
+*.keystore
+*.log
+.env*
+.DS_Store

@@ -1,0 +1,11 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'berlin.spengler.dshome.shade'
+version = new groovy.json.JsonSlurper().parse(file('../package.json')).version
+
+android {
+  namespace 'berlin.spengler.dshome.shade.dss'
+}
