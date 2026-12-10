@@ -3,7 +3,7 @@
     "name": "ds Home Shade",
     "slug": "dshome-shade-app",
     "scheme": "dshome-shade",
-    "version": "0.3.0",
+    "version": "0.3.1",
     "platforms": [
       "android"
     ],
