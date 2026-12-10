@@ -1,19 +1,13 @@
 import { Link, Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { useEffect } from 'react';
 import { Pressable, StyleSheet, Text } from 'react-native';
 
-import { dssRegistration } from '../settings/dss';
+import { DssLoginProvider } from '../settings/DssLoginPrompt';
 import { APPLICATION_NAME } from '../settings/dssRegistration';
 
 export default function RootLayout() {
-  useEffect(() => {
-    // The HTTP client presents request failures. Settings can retry registration.
-    void dssRegistration.registerSaved().catch(() => undefined);
-  }, []);
-
   return (
-    <>
+    <DssLoginProvider>
       <StatusBar style="dark" />
       <Stack
         screenOptions={{
@@ -38,7 +32,7 @@ export default function RootLayout() {
         />
         <Stack.Screen name="settings" options={{ title: 'Settings' }} />
       </Stack>
-    </>
+    </DssLoginProvider>
   );
 }
 

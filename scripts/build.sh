@@ -13,23 +13,20 @@ ANDROID_DIR="$ROOT_DIR/android"
 BUILD_ANDROID_DIR="$BUILD_DIR/android"
 SDK_DIR="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-$ROOT_DIR/sdk/android-sdk}}"
 
-rm -rf "$BUILD_ANDROID_DIR" "$ANDROID_DIR" "$BUILD_DIR/.android-native.signature"
+cd "$ROOT_DIR"
 mkdir -p "$BUILD_DIR"
 
+# Remove the link created by older builds before npm creates its own directory.
+if [ -L node_modules ] && [ "$(readlink node_modules)" = build/node_modules ]; then
+  rm node_modules
+fi
 npm install
 
-if [ -d "$ROOT_DIR/node_modules" ] && [ ! -L "$ROOT_DIR/node_modules" ]; then
-  rm -rf "$BUILD_DIR/node_modules"
-  mv "$ROOT_DIR/node_modules" "$BUILD_DIR/node_modules"
-fi
-if [ ! -e "$ROOT_DIR/node_modules" ]; then
-  ln -s build/node_modules "$ROOT_DIR/node_modules"
-fi
-
-SLIDER_MANIFEST="$BUILD_DIR/node_modules/@react-native-community/slider/android/src/main/AndroidManifest.xml"
+SLIDER_MANIFEST="$ROOT_DIR/node_modules/@react-native-community/slider/android/src/main/AndroidManifest.xml"
 if [ -f "$SLIDER_MANIFEST" ]; then
   sed -i 's/ package="com.reactnativecommunity.slider"//' "$SLIDER_MANIFEST"
 fi
+rm -f "$BUILD_DIR/.android-native.signature"
 npx expo prebuild --platform android --clean --no-install
 
 if [ ! -d "$ANDROID_DIR" ]; then
@@ -53,4 +50,5 @@ if [ "$MODE" = test ]; then
   fi
 fi
 
+rm -rf "$BUILD_ANDROID_DIR"
 cp -R "$ANDROID_DIR" "$BUILD_ANDROID_DIR"

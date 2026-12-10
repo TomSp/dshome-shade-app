@@ -1,6 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { requireNativeModule, requireOptionalNativeModule } from 'expo';
-import { Alert } from 'react-native';
+import { Alert, Platform } from 'react-native';
 
 import type { HttpResponse } from '../network/http';
 import { showHttpError } from '../network/httpAlert';
@@ -10,6 +10,10 @@ import { createDssRegistration, type DssSettings, type RegistrationSkipReason } 
 type DssModule = {
   probeCertificate(address: string): Promise<string>;
   requestToken(url: string, fingerprint: string): Promise<HttpResponse>;
+  requestLogin(url: string, fingerprint: string): Promise<HttpResponse>;
+  logLoginResponse?(status: number, summary: string): void;
+  requestEnableToken(url: string, fingerprint: string): Promise<HttpResponse>;
+  getApplicationToken(server: string): Promise<string | null>;
   hasToken(server: string): Promise<boolean>;
   storeToken(server: string, token: string): Promise<void>;
   clearToken(): Promise<void>;
@@ -60,6 +64,7 @@ function confirmCertificate(address: string, fingerprint: string): Promise<boole
 }
 
 export const dssRegistration = createDssRegistration({
+  deviceModel: Platform.OS === 'android' ? Platform.constants.Model : undefined,
   loadSettings: loadDssSettings,
   saveSettings: (settings) => settings.address
     ? AsyncStorage.setItem(DSS_ADDRESS_KEY, JSON.stringify(settings))
@@ -67,10 +72,14 @@ export const dssRegistration = createDssRegistration({
   probeCertificate: (address) => nativeDss().probeCertificate(address),
   confirmCertificate,
   requestToken: (url, fingerprint) => nativeDss().requestToken(url, fingerprint),
+  requestLogin: (url, fingerprint) => nativeDss().requestLogin(url, fingerprint),
+  logLoginResponse: (status, summary) => nativeDss().logLoginResponse?.(status, summary),
+  requestEnableToken: (url, fingerprint) => nativeDss().requestEnableToken(url, fingerprint),
   showHttpError,
   logRegistrationSkipped: (reason) =>
     requireOptionalNativeModule<DssModule>('DshomeDss')?.logRegistrationSkipped?.(reason),
   hasToken: (server) => nativeDss().hasToken(server),
+  getApplicationToken: (server) => nativeDss().getApplicationToken(server),
   storeToken: (server, token) => nativeDss().storeToken(server, token),
   clearToken: () => nativeDss().clearToken()
 });

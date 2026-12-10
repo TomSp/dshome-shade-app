@@ -16,22 +16,26 @@ import javax.crypto.spec.GCMParameterSpec
 internal class TokenStore(context: Context) {
   private val file = AtomicFile(File(context.noBackupFilesDir, "dss-token"))
 
-  fun hasToken(server: String): Boolean {
+  fun hasToken(server: String): Boolean = getToken(server) != null
+
+  fun getToken(server: String): String? {
     val encrypted = try {
       file.readFully()
     } catch (_: FileNotFoundException) {
-      return false
+      return null
     }
-    if (encrypted.size <= IV_BYTES) return false
-    val key = keyStore().getKey(KEY_ALIAS, null) as? SecretKey ?: return false
+    if (encrypted.size <= IV_BYTES) return null
+    val key = keyStore().getKey(KEY_ALIAS, null) as? SecretKey ?: return null
     return try {
       val cipher = Cipher.getInstance(CIPHER)
       val iv = GCMParameterSpec(TAG_BITS, encrypted, 0, IV_BYTES)
       cipher.init(Cipher.DECRYPT_MODE, key, iv)
       cipher.updateAAD(server.toByteArray())
-      cipher.doFinal(encrypted, IV_BYTES, encrypted.size - IV_BYTES).isNotEmpty()
+      cipher.doFinal(encrypted, IV_BYTES, encrypted.size - IV_BYTES)
+        .toString(Charsets.UTF_8)
+        .takeIf { it.isNotEmpty() }
     } catch (_: GeneralSecurityException) {
-      false
+      null
     }
   }
 

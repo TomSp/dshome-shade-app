@@ -2,17 +2,22 @@ import { useEffect, useRef, useState } from 'react';
 import { Keyboard, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import appConfig from '../../app.json';
 import { dssRegistration, hasDssNativeLogging, loadDssSettings } from '../settings/dss';
 import { isIpv4Address } from '../settings/dssAddress';
+import { useDssLogin } from '../settings/DssLoginPrompt';
 
 export default function SettingsScreen() {
+  const { signedIn, promptLogin, saveDssAddress } = useDssLogin();
   const [address, setAddress] = useState('');
   const [loadState, setLoadState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [loadAttempt, setLoadAttempt] = useState(0);
   const [saving, setSaving] = useState(false);
+  const [editingAddress, setEditingAddress] = useState(false);
   const [feedback, setFeedback] = useState<{ text: string; error?: boolean }>();
   const [nativeLoggingAvailable] = useState(hasDssNativeLogging);
   const pendingSave = useRef(false);
+  const addressLocked = signedIn && !editingAddress;
 
   useEffect(() => {
     let active = true;
@@ -35,7 +40,7 @@ export default function SettingsScreen() {
   }, [loadAttempt]);
 
   async function saveAddress() {
-    if (loadState !== 'ready' || pendingSave.current) {
+    if (addressLocked || loadState !== 'ready' || pendingSave.current) {
       return;
     }
 
@@ -48,15 +53,17 @@ export default function SettingsScreen() {
     setSaving(true);
     setFeedback(undefined);
     try {
-      await dssRegistration.saveAddress(value);
+      await saveDssAddress(value);
       setAddress(value);
+      setEditingAddress(false);
       Keyboard.dismiss();
       if (value) {
         setFeedback({ text: 'Checking DSS registration…' });
         try {
           const registered = await dssRegistration.registerSaved();
+          if (registered) promptLogin();
           setFeedback(registered
-            ? { text: 'Application token stored. Authorize ds Home Shade in the DSS Configurator if required.' }
+            ? { text: 'Application token stored. Sign in to enable it.' }
             : { text: 'DSS certificate declined. Clear the saved address to start setup again.', error: true });
         } catch {
           setFeedback({ text: 'Address saved. Registration failed. Save again to retry.', error: true });
@@ -73,6 +80,9 @@ export default function SettingsScreen() {
   }
 
   const disabled = loadState !== 'ready' || saving;
+  const readyMessage = addressLocked
+    ? 'Signed in. Application token enabled.'
+    : feedback?.text ?? 'To remove a saved address, clear the field and save.';
   const loadMessage = loadState === 'loading'
     ? 'Loading the saved address…'
     : 'Could not load the saved address.';
@@ -94,7 +104,8 @@ export default function SettingsScreen() {
             autoCapitalize="none"
             autoComplete="off"
             autoCorrect={false}
-            editable={!disabled}
+            accessibilityState={{ disabled: disabled || addressLocked }}
+            editable={!disabled && !addressLocked}
             onChangeText={(text) => {
               setAddress(text);
               setFeedback(undefined);
@@ -103,7 +114,7 @@ export default function SettingsScreen() {
             placeholder="192.168.1.50"
             placeholderTextColor="#596b62"
             returnKeyType="done"
-            style={styles.input}
+            style={[styles.input, addressLocked && styles.lockedInput]}
             value={address}
           />
           {loadState === 'error' ? (
@@ -122,21 +133,25 @@ export default function SettingsScreen() {
               accessibilityRole="button"
               accessibilityState={{ disabled, busy: saving }}
               disabled={disabled}
-              onPress={saveAddress}
+              onPress={addressLocked ? () => {
+                setEditingAddress(true);
+                setFeedback(undefined);
+              } : saveAddress}
               style={({ pressed }) => [styles.button, (disabled || pressed) && styles.dimmed]}
             >
-              <Text style={styles.buttonLabel}>{saving ? 'Saving…' : 'Save address'}</Text>
+              <Text style={styles.buttonLabel}>
+                {saving ? 'Saving…' : addressLocked ? 'Change address' : 'Save address'}
+              </Text>
             </Pressable>
           )}
           <Text
             accessibilityLiveRegion="polite"
-            style={[styles.hint, (loadState === 'error' || feedback?.error) && styles.error]}
+            style={[styles.hint, (loadState === 'error' || (!addressLocked && feedback?.error)) && styles.error]}
           >
-            {loadState === 'ready'
-              ? feedback?.text ?? 'To remove a saved address, clear the field and save.'
-              : loadMessage}
+            {loadState === 'ready' ? readyMessage : loadMessage}
           </Text>
         </View>
+        <Text style={styles.version}>Version {appConfig.expo.version}</Text>
       </ScrollView>
     </SafeAreaView>
   );
@@ -146,6 +161,7 @@ const styles = StyleSheet.create({
   screen: { flex: 1 },
   content: {
     alignSelf: 'center',
+    flexGrow: 1,
     maxWidth: 640,
     padding: 20,
     width: '100%'
@@ -161,6 +177,7 @@ const styles = StyleSheet.create({
   heading: { color: '#182b24', fontSize: 23, fontWeight: '700', marginBottom: 4 },
   label: { color: '#182b24', fontSize: 16, fontWeight: '600' },
   hint: { color: '#465b51', fontSize: 14, lineHeight: 20 },
+  version: { color: '#465b51', fontSize: 14, marginTop: 'auto', paddingTop: 16, textAlign: 'right' },
   error: { color: '#9e2727' },
   input: {
     backgroundColor: '#f4f3ed',
@@ -173,6 +190,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 8
   },
+  lockedInput: { backgroundColor: '#e9eee9' },
   button: {
     alignItems: 'center',
     backgroundColor: '#225441',

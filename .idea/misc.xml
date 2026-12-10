@@ -5,6 +5,8 @@
     <file type="web" url="file://$PROJECT_DIR$/build/node_modules/expo-modules-autolinking/android/expo-gradle-plugin" />
     <file type="web" url="file://$PROJECT_DIR$/build/node_modules/expo-modules-core/expo-module-gradle-plugin" />
     <file type="web" url="file://$PROJECT_DIR$/build/node_modules/react-native-safe-area-context/android" />
+    <file type="web" url="file://$PROJECT_DIR$/node_modules/expo-modules-core/expo-module-gradle-plugin" />
+    <file type="web" url="file://$PROJECT_DIR$/node_modules/react-native-safe-area-context/android" />
   </component>
   <component name="ProjectRootManager" version="2">
     <output url="file://$PROJECT_DIR$/out" />

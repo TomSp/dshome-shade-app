@@ -8,11 +8,17 @@ const address = '192.168.1.50';
 const fingerprint = 'ab'.repeat(32);
 const token = 'ab'.repeat(16);
 const success = JSON.stringify({ result: { applicationToken: token }, ok: true });
+const sessionToken = 'cd'.repeat(16);
+const loginSuccess = JSON.stringify({ result: { token: sessionToken }, ok: true });
 
 function fixture({
-  settings = { address }, response = success, status = 200, offered = fingerprint, accept = true
+  settings = { address }, response = success, status = 200, offered = fingerprint, accept = true,
+  loginBody = loginSuccess, loginStatus = 200, enableBody = '{"ok":true}', deviceModel = ' Pixel 8+ '
 } = {}) {
   const calls = [];
+  const loginCalls = [];
+  const loginLogs = [];
+  const enableCalls = [];
   const alerts = [];
   const probes = [];
   const prompts = [];
@@ -21,6 +27,7 @@ function fixture({
   let stored;
 
   const registration = createDssRegistration({
+    deviceModel,
     loadSettings: async () => saved,
     saveSettings: async (settings) => { saved = settings; },
     probeCertificate: async (address) => {
@@ -38,17 +45,147 @@ function fixture({
       if (response instanceof Error) throw response;
       return { status, body: response };
     },
+    requestLogin: async (url, fingerprint) => {
+      loginCalls.push({ url, fingerprint });
+      return { status: loginStatus, body: loginBody };
+    },
+    logLoginResponse: (status, summary) => loginLogs.push({ status, summary }),
+    requestEnableToken: async (url, fingerprint) => {
+      enableCalls.push({ url, fingerprint });
+      return { status: 200, body: await enableBody };
+    },
     showHttpError: (message) => alerts.push(message),
     logRegistrationSkipped: (reason) => skipped.push(reason),
     hasToken: async (server) => stored?.server === server,
+    getApplicationToken: async (server) => stored?.server === server ? stored.token : null,
     storeToken: async (server, token) => { stored = { server, token }; },
     clearToken: async () => { stored = undefined; }
   });
 
-  return { registration, calls, alerts, probes, prompts, skipped, saved: () => saved, stored: () => stored };
+  return { registration, calls, loginCalls, loginLogs, enableCalls, alerts, probes, prompts, skipped, saved: () => saved, stored: () => stored };
 }
 
-test('requests and stores the token for the exact application name', async () => {
+test('signs in, caches the session token, and enables the stored application token', async () => {
+  const { registration, loginCalls, loginLogs, enableCalls, alerts, stored } = fixture();
+  await registration.registerSaved();
+
+  await registration.login(' example+user ', 'test&key=1 ');
+
+  assert.deepEqual(loginCalls, [{
+    url: 'https://192.168.1.50:8080/json/system/login?user=example%2Buser&password=test%26key%3D1%20',
+    fingerprint
+  }]);
+  assert.deepEqual(enableCalls, [{
+    url: `https://192.168.1.50:8080/json/system/enableToken?applicationToken=${token}&token=${sessionToken}`,
+    fingerprint
+  }]);
+  assert.equal(registration.getSessionToken(), sessionToken);
+  assert.deepEqual(loginLogs, [{ status: 200, summary: '{"ok":true,"result":{"token":"[redacted]"}}' }]);
+  assert.equal(registration.isSignedIn(), true);
+  assert.equal(stored()?.token, token);
+  assert.deepEqual(alerts, []);
+
+  await registration.saveAddress('192.168.1.51');
+  assert.equal(registration.getSessionToken(), undefined);
+  assert.equal(registration.isSignedIn(), false);
+});
+
+test('does not complete sign-in while enableToken is still pending', async () => {
+  let respond;
+  const enableBody = new Promise((resolve) => { respond = resolve; });
+  const { registration, enableCalls } = fixture({ enableBody });
+  await registration.registerSaved();
+
+  const signIn = registration.login('example-user', 'synthetic-password');
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(enableCalls.length, 1);
+  assert.equal(registration.getSessionToken(), sessionToken);
+  assert.equal(registration.isSignedIn(), false);
+
+  respond('{"ok":true}');
+  await signIn;
+  assert.equal(registration.isSignedIn(), true);
+});
+
+test('shows the enableToken error and leaves sign-in incomplete when DSS says not logged in', async () => {
+  const { registration, alerts, stored } = fixture({ enableBody: '{"ok":false,"message":"not logged in"}' });
+  await registration.registerSaved();
+
+  await assert.rejects(registration.login('example-user', 'synthetic-password'), /not logged in/);
+  assert.deepEqual(alerts, ['not logged in']);
+  assert.equal(registration.isSignedIn(), false);
+  assert.equal(registration.getSessionToken(), sessionToken);
+  assert.equal(stored()?.token, token);
+});
+
+test('requires a boolean ok response from enableToken and redacts echoed tokens', async () => {
+  const enableBody = JSON.stringify({ ok: 'true', message: `Invalid access ${token} ${sessionToken}` });
+  const { registration, alerts } = fixture({ enableBody });
+  await registration.registerSaved();
+
+  await assert.rejects(registration.login('example-user', 'synthetic-password'), /Invalid access/);
+  assert.deepEqual(alerts, ['Invalid access [redacted] [redacted]']);
+  assert.equal(registration.isSignedIn(), false);
+});
+
+test('reports rejected credentials without showing echoed secrets or caching a token', async () => {
+  const examplePassword = 'synthetic-password';
+  const { registration, alerts, enableCalls, loginLogs } = fixture({
+    loginBody: JSON.stringify({ ok: false, message: `Invalid credentials: ${examplePassword}` })
+  });
+  await registration.registerSaved();
+
+  await assert.rejects(registration.login('example-user', examplePassword), /Invalid credentials/);
+  assert.equal(registration.getSessionToken(), undefined);
+  assert.deepEqual(alerts, ['Invalid credentials: [redacted]']);
+  assert.deepEqual(loginLogs, [{ status: 200, summary: '{"ok":false,"message":"Invalid credentials: [redacted]"}' }]);
+  assert.deepEqual(enableCalls, []);
+});
+
+test('omits extra native login response fields and redacts any session token echoed in its message', async () => {
+  const loginBody = JSON.stringify({
+    ok: true, result: { token: sessionToken, extra: 'internal detail' }, message: `Session ${sessionToken}`
+  });
+  const { registration, loginLogs } = fixture({ loginBody });
+  await registration.registerSaved();
+
+  await registration.login('example-user', 'synthetic-password');
+
+  assert.deepEqual(loginLogs, [{
+    status: 200,
+    summary: '{"ok":true,"result":{"token":"[redacted]"},"message":"Session [redacted]"}'
+  }]);
+});
+
+test('reports the HTTP status and DSS error when login fails', async () => {
+  const { registration, alerts } = fixture({
+    loginStatus: 401,
+    loginBody: JSON.stringify({ error: 'Authentication required' })
+  });
+  await registration.registerSaved();
+
+  await assert.rejects(registration.login('example-user', 'synthetic-password'), /HTTP 401/);
+  assert.equal(registration.getSessionToken(), undefined);
+  assert.deepEqual(alerts, ['HTTP 401 · Authentication required']);
+});
+
+test('requires a valid session token even when the DSS reports ok', async () => {
+  const { registration, alerts } = fixture({ loginBody: '{"ok":true,"result":{"token":""}}' });
+  await registration.registerSaved();
+
+  await assert.rejects(registration.login('example-user', 'synthetic-password'), /valid session token/);
+  assert.equal(registration.getSessionToken(), undefined);
+  assert.deepEqual(alerts, ['The DSS did not return a valid session token.']);
+});
+
+test('does not send credentials before DSS registration', async () => {
+  const { registration, loginCalls } = fixture();
+
+  await assert.rejects(registration.login('example-user', 'synthetic-password'), /must be registered/);
+  assert.deepEqual(loginCalls, []);
+});
+
+test('prefixes the DSS application name with the encoded Android model and stores the token', async () => {
   const { registration, calls, alerts, probes, prompts, saved, stored } = fixture();
   const nativeName = JSON.parse(readFileSync(new URL('../app.json', import.meta.url))).expo.name;
   assert.equal(nativeName, 'ds Home Shade');
@@ -58,11 +195,18 @@ test('requests and stores the token for the exact application name', async () =>
   assert.deepEqual(prompts, [{ address, fingerprint }]);
   assert.deepEqual(saved(), { address, fingerprint });
   assert.deepEqual(calls, [{
-    url: 'https://192.168.1.50:8080/json/system/requestApplicationToken?applicationName=ds%20Home%20Shade',
+    url: 'https://192.168.1.50:8080/json/system/requestApplicationToken?applicationName=Pixel%208%2B%3A%20ds%20Home%20Shade',
     fingerprint
   }]);
   assert.equal(stored()?.token, token);
   assert.deepEqual(alerts, []);
+});
+
+test('uses the base application name when Android reports no known model', async () => {
+  const { registration, calls } = fixture({ deviceModel: ' unknown ' });
+
+  assert.equal(await registration.registerSaved(), true);
+  assert.equal(new URL(calls[0].url).searchParams.get('applicationName'), 'ds Home Shade');
 });
 
 test('declining prevents HTTP requests and remembers the decision for the saved address', async () => {

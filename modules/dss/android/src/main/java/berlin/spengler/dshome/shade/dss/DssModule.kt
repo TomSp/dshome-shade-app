@@ -26,6 +26,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 private const val LOG_TAG = "DshomeDss"
+private const val LOGIN_PATH = "/json/system/login"
 private const val DSS_PORT = 8080
 private const val CONNECT_TIMEOUT_MS = 5_000
 private const val READ_TIMEOUT_MS = 7_000
@@ -53,11 +54,29 @@ class DssModule : Module() {
     }
 
     AsyncFunction("requestToken") Coroutine { url: String, fingerprint: String ->
-      withContext(Dispatchers.IO) { requestToken(url, fingerprint) }
+      withContext(Dispatchers.IO) {
+        getJson(url, fingerprint, "/json/system/requestApplicationToken")
+      }
+    }
+
+    AsyncFunction("requestLogin") Coroutine { url: String, fingerprint: String ->
+      withContext(Dispatchers.IO) { getJson(url, fingerprint, LOGIN_PATH) }
+    }
+
+    Function("logLoginResponse") { status: Int, summary: String ->
+      Log.i(LOG_TAG, "DSS login response HTTP $status $summary")
+    }
+
+    AsyncFunction("requestEnableToken") Coroutine { url: String, fingerprint: String ->
+      withContext(Dispatchers.IO) { getJson(url, fingerprint, "/json/system/enableToken") }
     }
 
     AsyncFunction("hasToken") { server: String ->
       tokenStore().hasToken(server)
+    }
+
+    AsyncFunction("getApplicationToken") { server: String ->
+      tokenStore().getToken(server)
     }
 
     AsyncFunction("storeToken") { server: String, token: String ->
@@ -100,13 +119,13 @@ class DssModule : Module() {
     }
   }
 
-  private fun requestToken(url: String, fingerprint: String): Map<String, Any> = withNetworkErrors {
+  private fun getJson(url: String, fingerprint: String, path: String): Map<String, Any> = withNetworkErrors {
     val endpoint = URI(url)
     require(
       endpoint.scheme == "https" && endpoint.port == DSS_PORT &&
         endpoint.host?.matches(Regex("[0-9]{1,3}(\\.[0-9]{1,3}){3}")) == true &&
         endpoint.userInfo == null && endpoint.rawFragment == null &&
-        endpoint.rawPath == "/json/system/requestApplicationToken"
+        endpoint.rawPath == path
     )
 
     val connection = endpoint.toURL().openConnection(Proxy.NO_PROXY) as HttpsURLConnection
@@ -129,7 +148,8 @@ class DssModule : Module() {
         }
       }
 
-      Log.i(LOG_TAG, "GET ${endpoint.rawPath}")
+      val parameterNames = if (path == LOGIN_PATH) " (parameters: user, password)" else ""
+      Log.i(LOG_TAG, "GET ${endpoint.rawPath}$parameterNames")
       val status = connection.responseCode
       val body = if (status in 200..299) {
         connection.inputStream.use(::readBody)

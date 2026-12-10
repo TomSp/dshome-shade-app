@@ -52,11 +52,11 @@
         <option name="gradleJvm" value="17" />
         <option name="modules">
           <set>
-            <option value="$PROJECT_DIR$/build/node_modules/expo-modules-autolinking/android/expo-gradle-plugin" />
-            <option value="$PROJECT_DIR$/build/node_modules/expo-modules-autolinking/android/expo-gradle-plugin/expo-autolinking-plugin" />
-            <option value="$PROJECT_DIR$/build/node_modules/expo-modules-autolinking/android/expo-gradle-plugin/expo-autolinking-plugin-shared" />
-            <option value="$PROJECT_DIR$/build/node_modules/expo-modules-autolinking/android/expo-gradle-plugin/expo-autolinking-settings-plugin" />
-            <option value="$PROJECT_DIR$/build/node_modules/expo-modules-autolinking/android/expo-gradle-plugin/expo-max-sdk-override-plugin" />
+            <option value="$PROJECT_DIR$/node_modules/expo-modules-autolinking/android/expo-gradle-plugin" />
+            <option value="$PROJECT_DIR$/node_modules/expo-modules-autolinking/android/expo-gradle-plugin/expo-autolinking-plugin" />
+            <option value="$PROJECT_DIR$/node_modules/expo-modules-autolinking/android/expo-gradle-plugin/expo-autolinking-plugin-shared" />
+            <option value="$PROJECT_DIR$/node_modules/expo-modules-autolinking/android/expo-gradle-plugin/expo-autolinking-settings-plugin" />
+            <option value="$PROJECT_DIR$/node_modules/expo-modules-autolinking/android/expo-gradle-plugin/expo-max-sdk-override-plugin" />
           </set>
         </option>
       </GradleProjectSettings>
@@ -69,7 +69,7 @@
         <option name="gradleJvm" value="17" />
         <option name="modules">
           <set>
-            <option value="$PROJECT_DIR$/build/node_modules/expo-modules-core/expo-module-gradle-plugin" />
+            <option value="$PROJECT_DIR$/node_modules/expo-modules-core/expo-module-gradle-plugin" />
           </set>
         </option>
       </GradleProjectSettings>
@@ -106,7 +106,7 @@
         <option name="gradleJvm" value="17" />
         <option name="modules">
           <set>
-            <option value="$PROJECT_DIR$/build/node_modules/react-native-safe-area-context/android" />
+            <option value="$PROJECT_DIR$/node_modules/react-native-safe-area-context/android" />
           </set>
         </option>
       </GradleProjectSettings>
