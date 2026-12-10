@@ -1,6 +1,6 @@
 #!/bin/sh
 set -eu
-
+set -x
 ROOT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 BUILD_DIR="$ROOT_DIR/build"
 ANDROID_DIR="$ROOT_DIR/android"
@@ -12,7 +12,7 @@ if [ "$#" -ne 0 ]; then
   exit 1
 fi
 
-  DSHOME_SHADE_RELEASE_KEYSTORE="$HOME/.ssh/dshome-shade-release.keystore"
+  DSHOME_SHADE_RELEASE_KEYSTORE="$HOME/.ssh/digitalstrom.keystore"
   DSHOME_SHADE_RELEASE_KEY_ALIAS="dshome-shade"
   DSHOME_SHADE_RELEASE_STORE_PASSWORD=$(secret-tool lookup keypassXC ~/kee/TomsKee.kdbx |  keepassxc-cli show -s ~/kee/TomsKee.kdbx 'DSS Keystore' -a 'DSHOME_SHADE_STORE_PASSWORD' 2>/dev/null)
   DSHOME_SHADE_RELEASE_KEY_PASSWORD=$(secret-tool lookup keypassXC ~/kee/TomsKee.kdbx |  keepassxc-cli show -s ~/kee/TomsKee.kdbx 'DSS Keystore' -a 'DSHOME_SHADE_STORE_PASSWORD' 2>/dev/null)
