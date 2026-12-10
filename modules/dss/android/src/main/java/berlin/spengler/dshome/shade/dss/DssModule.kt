@@ -27,9 +27,12 @@ import kotlinx.coroutines.withContext
 
 private const val LOG_TAG = "DshomeDss"
 private const val LOGIN_PATH = "/json/system/login"
+private const val DEVICE_SCENE_PATH = "/json/device/callScene"
 private const val DSS_PORT = 8080
 private const val CONNECT_TIMEOUT_MS = 5_000
 private const val READ_TIMEOUT_MS = 7_000
+private const val AUTH_RESPONSE_LIMIT = 8 * 1024
+private const val STRUCTURE_RESPONSE_LIMIT = 8 * 1024 * 1024
 
 class DssModule : Module() {
   override fun definition() = ModuleDefinition {
@@ -69,6 +72,26 @@ class DssModule : Module() {
 
     AsyncFunction("requestEnableToken") Coroutine { url: String, fingerprint: String ->
       withContext(Dispatchers.IO) { getJson(url, fingerprint, "/json/system/enableToken") }
+    }
+
+    AsyncFunction("requestApplicationLogin") Coroutine { url: String, fingerprint: String ->
+      withContext(Dispatchers.IO) { getJson(url, fingerprint, "/json/system/loginApplication") }
+    }
+
+    AsyncFunction("requestApartmentStructure") Coroutine { url: String, fingerprint: String ->
+      withContext(Dispatchers.IO) {
+        getJson(url, fingerprint, "/json/apartment/getStructure", STRUCTURE_RESPONSE_LIMIT)
+      }
+    }
+
+    AsyncFunction("requestDeviceScene") Coroutine { url: String, fingerprint: String ->
+      withContext(Dispatchers.IO) { getJson(url, fingerprint, DEVICE_SCENE_PATH) }
+    }
+
+    AsyncFunction("requestEvents") Coroutine { url: String, fingerprint: String ->
+      withContext(Dispatchers.IO) {
+        getJson(url, fingerprint, "/json/property/query", STRUCTURE_RESPONSE_LIMIT)
+      }
     }
 
     AsyncFunction("hasToken") { server: String ->
@@ -119,7 +142,12 @@ class DssModule : Module() {
     }
   }
 
-  private fun getJson(url: String, fingerprint: String, path: String): Map<String, Any> = withNetworkErrors {
+  private fun getJson(
+    url: String,
+    fingerprint: String,
+    path: String,
+    responseLimit: Int = AUTH_RESPONSE_LIMIT
+  ): Map<String, Any> = withNetworkErrors {
     val endpoint = URI(url)
     require(
       endpoint.scheme == "https" && endpoint.port == DSS_PORT &&
@@ -148,17 +176,21 @@ class DssModule : Module() {
         }
       }
 
-      val parameterNames = if (path == LOGIN_PATH) " (parameters: user, password)" else ""
-      Log.i(LOG_TAG, "GET ${endpoint.rawPath}$parameterNames")
+      val logSuffix = when (path) {
+        LOGIN_PATH -> " (parameters: user, password)"
+        DEVICE_SCENE_PATH -> deviceSceneLogQuery(endpoint.rawQuery)
+        else -> ""
+      }
+      Log.i(LOG_TAG, "GET ${endpoint.rawPath}$logSuffix")
       val status = connection.responseCode
       val body = if (status in 200..299) {
-        connection.inputStream.use(::readBody)
+        connection.inputStream.use { readBody(it, responseLimit) }
           ?: throw CodedException("ERR_DSS_RESPONSE", "The DSS response is too large.", null)
       } else {
         // The status remains useful even if the server does not send a readable error body.
         try {
           val stream = if (status >= 400) connection.errorStream else connection.inputStream
-          stream?.use(::readBody).orEmpty()
+          stream?.use { readBody(it, AUTH_RESPONSE_LIMIT) }.orEmpty()
         } catch (_: IOException) {
           ""
         }
@@ -169,16 +201,27 @@ class DssModule : Module() {
     }
   }
 
-  private fun readBody(input: InputStream): String? {
+  private fun readBody(input: InputStream, limit: Int): String? {
     val output = ByteArrayOutputStream()
     val buffer = ByteArray(1024)
     while (true) {
       val count = input.read(buffer)
       if (count < 0) return output.toString(Charsets.UTF_8.name())
-      if (output.size() + count > 8192) return null
+      if (output.size() + count > limit) return null
       output.write(buffer, 0, count)
     }
   }
+}
+
+internal fun deviceSceneLogQuery(rawQuery: String?): String {
+  val parameters = rawQuery.orEmpty().split('&').mapNotNull { parameter ->
+    when (parameter.substringBefore('=')) {
+      "dsuid", "sceneNumber", "force" -> parameter
+      "token" -> "token=[redacted]"
+      else -> null
+    }
+  }
+  return if (parameters.isEmpty()) "" else parameters.joinToString("&", prefix = "?")
 }
 
 private fun <T> withNetworkErrors(request: () -> T): T {

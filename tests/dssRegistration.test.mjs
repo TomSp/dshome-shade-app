@@ -10,21 +10,48 @@ const token = 'ab'.repeat(16);
 const success = JSON.stringify({ result: { applicationToken: token }, ok: true });
 const sessionToken = 'cd'.repeat(16);
 const loginSuccess = JSON.stringify({ result: { token: sessionToken }, ok: true });
+const applicationSessionToken = 'ef'.repeat(16);
+const applicationLoginSuccess = JSON.stringify({ result: { token: applicationSessionToken }, ok: true });
+const structureSuccess = JSON.stringify({
+  result: {
+    apartment: {
+      clusters: [],
+      zones: [
+        { id: 0, name: '', isPresent: false, floorId: -1 },
+        { id: 4, name: 'Living room', isPresent: true, floorId: 1 },
+        { id: 5, name: 'Unused room', isPresent: false, floorId: 1 },
+        { id: 8, name: '', isPresent: true, floorId: 2 },
+        { id: 9, name: 'Office', isPresent: true, floorId: 2 }
+      ]
+    }
+  },
+  ok: true
+});
 
 function fixture({
   settings = { address }, response = success, status = 200, offered = fingerprint, accept = true,
-  loginBody = loginSuccess, loginStatus = 200, enableBody = '{"ok":true}', deviceModel = ' Pixel 8+ '
+  loginBody = loginSuccess, loginStatus = 200, enableBody = '{"ok":true}',
+  applicationLoginBody = applicationLoginSuccess, storedApplicationToken,
+  structureBody = structureSuccess, deviceModel = ' Pixel 8+ ', roomOrders = new Map(),
+  deviceSceneBody = '{"ok":true}', deviceSceneStatus = 200, deviceOrders = new Map(),
+  eventsBody = '{"ok":true,"result":{"events":[]}}'
 } = {}) {
   const calls = [];
   const loginCalls = [];
   const loginLogs = [];
   const enableCalls = [];
+  const applicationLoginCalls = [];
+  const structureCalls = [];
+  const deviceSceneCalls = [];
+  const eventCalls = [];
   const alerts = [];
   const probes = [];
   const prompts = [];
   const skipped = [];
   let saved = settings;
-  let stored;
+  let stored = storedApplicationToken
+    ? { server: JSON.stringify([settings.address, settings.fingerprint]), token: storedApplicationToken }
+    : undefined;
 
   const registration = createDssRegistration({
     deviceModel,
@@ -54,6 +81,31 @@ function fixture({
       enableCalls.push({ url, fingerprint });
       return { status: 200, body: await enableBody };
     },
+    requestApplicationLogin: async (url, fingerprint) => {
+      applicationLoginCalls.push({ url, fingerprint });
+      return {
+        status: 200,
+        body: typeof applicationLoginBody === 'function' ? applicationLoginBody() : applicationLoginBody
+      };
+    },
+    requestApartmentStructure: async (url, fingerprint) => {
+      assert.ok(applicationLoginCalls.length > structureCalls.length);
+      structureCalls.push({ url, fingerprint });
+      return { status: 200, body: typeof structureBody === 'function' ? structureBody() : structureBody };
+    },
+    requestDeviceScene: async (url, fingerprint) => {
+      deviceSceneCalls.push({ url, fingerprint });
+      return { status: deviceSceneStatus, body: deviceSceneBody };
+    },
+    requestEvents: async (url, fingerprint) => {
+      assert.ok(applicationLoginCalls.length > eventCalls.length);
+      eventCalls.push({ url, fingerprint });
+      return { status: 200, body: eventsBody };
+    },
+    loadRoomOrder: async (server) => roomOrders.get(server) ?? [],
+    storeRoomOrder: async (server, order) => { roomOrders.set(server, order); },
+    loadDeviceOrder: async (server, roomId) => deviceOrders.get(`${server}.${roomId}`) ?? [],
+    storeDeviceOrder: async (server, roomId, order) => { deviceOrders.set(`${server}.${roomId}`, order); },
     showHttpError: (message) => alerts.push(message),
     logRegistrationSkipped: (reason) => skipped.push(reason),
     hasToken: async (server) => stored?.server === server,
@@ -62,11 +114,341 @@ function fixture({
     clearToken: async () => { stored = undefined; }
   });
 
-  return { registration, calls, loginCalls, loginLogs, enableCalls, alerts, probes, prompts, skipped, saved: () => saved, stored: () => stored };
+  return {
+    registration, calls, loginCalls, loginLogs, enableCalls, applicationLoginCalls, structureCalls, deviceSceneCalls,
+    eventCalls,
+    alerts, probes, prompts, skipped, saved: () => saved, stored: () => stored
+  };
 }
 
-test('signs in, caches the session token, and enables the stored application token', async () => {
-  const { registration, loginCalls, loginLogs, enableCalls, alerts, stored } = fixture();
+test('loads apartment structure using a fresh application session and caches only present room IDs and names', async () => {
+  const { registration, structureCalls } = fixture({
+    settings: { address, fingerprint, applicationTokenEnabled: true }, storedApplicationToken: token
+  });
+  const expected = [
+    { id: 4, name: 'Living room' },
+    { id: 9, name: 'Office' },
+    { id: 8, name: '' }
+  ];
+
+  assert.deepEqual(await registration.loadRooms(), expected);
+  assert.deepEqual(structureCalls, [{
+    url: `https://192.168.1.50:8080/json/apartment/getStructure?token=${applicationSessionToken}`,
+    fingerprint
+  }]);
+  assert.deepEqual(registration.getCachedRooms(), expected);
+});
+
+test('queries events using a fresh application session and preserves their names and disabled states', async () => {
+  const expected = [
+    { id: '1484640238', name: 'set-Frost', disabled: false },
+    { id: '1484640240', name: 'Clear frost mode', disabled: true }
+  ];
+  const { registration, eventCalls, alerts } = fixture({
+    settings: { address, fingerprint, applicationTokenEnabled: true }, storedApplicationToken: token,
+    eventsBody: JSON.stringify({ result: { events: [...expected, { id: '1484640241', name: 'Unknown state' }] }, ok: true })
+  });
+
+  assert.deepEqual(await registration.loadEvents(), expected);
+  assert.equal(eventCalls.length, 1);
+  assert.equal(eventCalls[0].fingerprint, fingerprint);
+  const url = new URL(eventCalls[0].url);
+  assert.equal(url.origin, `https://${address}:8080`);
+  assert.equal(url.pathname, '/json/property/query');
+  assert.deepEqual([...url.searchParams], [
+    ['query', '/usr/events/*(id,name,disabled)'], ['token', applicationSessionToken]
+  ]);
+  assert.deepEqual(alerts, []);
+});
+
+test('shows the DSS error when the event query is rejected', async () => {
+  const { registration, alerts } = fixture({
+    settings: { address, fingerprint, applicationTokenEnabled: true }, storedApplicationToken: token,
+    eventsBody: '{"ok":false,"message":"not logged in"}'
+  });
+
+  await assert.rejects(registration.loadEvents(), /not logged in/);
+  assert.deepEqual(alerts, ['not logged in']);
+});
+
+test('requires ok true even if the DSS returns an events array', async () => {
+  const { registration, alerts } = fixture({
+    settings: { address, fingerprint, applicationTokenEnabled: true }, storedApplicationToken: token,
+    eventsBody: '{"result":{"events":[{"id":"1484640238","name":"set-Frost","disabled":false}]}}'
+  });
+
+  await assert.rejects(registration.loadEvents(), /valid event list/);
+  assert.deepEqual(alerts, ['The DSS did not return a valid event list.']);
+});
+
+test('persists a custom order for the same DSS and resets to alphabetical order', async () => {
+  const options = {
+    settings: { address, fingerprint, applicationTokenEnabled: true },
+    storedApplicationToken: token,
+    roomOrders: new Map()
+  };
+  const { registration } = fixture(options);
+  const alphabetical = await registration.loadRooms();
+
+  const manual = await registration.saveRoomOrder(alphabetical, [8, 4, 9]);
+  assert.deepEqual(manual.map(({ id }) => id), [8, 4, 9]);
+  assert.deepEqual(registration.getCachedRooms(), manual);
+
+  const restarted = fixture(options).registration;
+  assert.deepEqual(await restarted.loadRooms(), manual);
+
+  const anotherServer = fixture({
+    ...options,
+    settings: { ...options.settings, address: '192.168.1.51' }
+  }).registration;
+  assert.deepEqual(await anotherServer.loadRooms(), alphabetical);
+
+  assert.deepEqual(await restarted.saveRoomOrder(restarted.getCachedRooms(), []), alphabetical);
+  assert.deepEqual(await fixture(options).registration.loadRooms(), alphabetical);
+});
+
+test('refreshes apartment structure and returns the selected room’s active devices alphabetically', async () => {
+  let structureBody = structureSuccess;
+  let applicationLoginBody = applicationLoginSuccess;
+  const { registration, structureCalls } = fixture({
+    settings: { address, fingerprint, applicationTokenEnabled: true }, storedApplicationToken: token,
+    structureBody: () => structureBody, applicationLoginBody: () => applicationLoginBody
+  });
+  const rooms = await registration.loadRooms();
+  const detailsSessionToken = '01'.repeat(16);
+  const shadeDsuid = '3504175fe000000000000000000000000100';
+  const lightDsuid = '3504175fe000000000000000000000000200';
+  applicationLoginBody = JSON.stringify({ ok: true, result: { token: detailsSessionToken } });
+  structureBody = JSON.stringify({
+    ok: true,
+    result: { apartment: { zones: [
+      { id: 4, name: 'Lounge', isPresent: true, devices: [
+        { name: 'Window shade', dsuid: shadeDsuid, isPresent: true, isValid: true },
+        { name: 'ceiling light', dSUID: lightDsuid, isPresent: true, isValid: true },
+        { name: 'Floor lamp', isPresent: true, isValid: true },
+        { name: 'Disconnected shade', isPresent: false, isValid: true },
+        { name: 'Invalid device', isPresent: true, isValid: false },
+        { name: 'Unknown validity', isPresent: true },
+        { name: 'Invalid flag type', isPresent: true, isValid: 'true' }
+      ] },
+      { id: 9, name: 'Office', isPresent: true, devices: [
+        { name: 'Desk lamp', isPresent: true, isValid: true }
+      ] }
+    ] } }
+  });
+
+  const details = await registration.loadRoomDetails(4);
+  assert.deepEqual(details, {
+    id: 4, name: 'Lounge', devices: [
+      { name: 'ceiling light', dsuid: lightDsuid },
+      { name: 'Floor lamp', dsuid: undefined },
+      { name: 'Window shade', dsuid: shadeDsuid }
+    ]
+  });
+  assert.deepEqual(registration.getCachedRoomDetails(4), details);
+  assert.equal(registration.getCachedRoomDetails(9), undefined);
+  assert.equal(structureCalls.length, 2);
+  assert.deepEqual(structureCalls[1], {
+    url: `https://${address}:8080/json/apartment/getStructure?token=${detailsSessionToken}`,
+    fingerprint
+  });
+  assert.equal(registration.getCachedRooms(), rooms);
+
+  await registration.saveAddress('192.168.1.51');
+  assert.equal(registration.getCachedRoomDetails(4), undefined);
+});
+
+test('shows a DSS error when loading room details and refreshes again on retry', async () => {
+  let structureBody = structureSuccess;
+  const { registration, alerts, structureCalls } = fixture({
+    settings: { address, fingerprint, applicationTokenEnabled: true }, storedApplicationToken: token,
+    structureBody: () => structureBody
+  });
+
+  const cached = await registration.loadRoomDetails(4);
+  structureBody = '{"ok":false,"message":"not logged in"}';
+  await assert.rejects(registration.loadRoomDetails(4), /not logged in/);
+  assert.deepEqual(alerts, ['not logged in']);
+  assert.equal(registration.getCachedRoomDetails(4), cached);
+
+  structureBody = structureSuccess;
+  const refreshed = await registration.loadRoomDetails(4);
+  assert.deepEqual(refreshed, { id: 4, name: 'Living room', devices: [] });
+  assert.equal(registration.getCachedRoomDetails(4), refreshed);
+  assert.equal(structureCalls.length, 3);
+  assert.equal(await registration.loadRoomDetails(5), undefined);
+});
+
+test('restores a custom device order for its room and DSS and can reset it', async () => {
+  let includeNewDevice = false;
+  const options = {
+    settings: { address, fingerprint, applicationTokenEnabled: true }, storedApplicationToken: token,
+    deviceOrders: new Map(),
+    structureBody: () => {
+      const devices = [
+        { name: 'Window shade', dsuid: '3504175fe000000000000000000000000100', isPresent: true, isValid: true },
+        { name: 'Floor lamp', isPresent: true, isValid: true }
+      ];
+      if (includeNewDevice) devices.push({ name: 'Ceiling light', isPresent: true, isValid: true });
+      return JSON.stringify({ ok: true, result: { apartment: { zones: [
+        { id: 4, name: 'Living room', isPresent: true, devices },
+        { id: 9, name: 'Office', isPresent: true, devices }
+      ] } } });
+    }
+  };
+  const { registration } = fixture(options);
+  const names = (room) => room.devices.map(({ name }) => name);
+  const original = await registration.loadRoomDetails(4);
+  const customOrder = ['dsuid:3504175fe000000000000000000000000100', 'name:Floor lamp'];
+  const ordered = await registration.saveDeviceOrder(original, customOrder);
+  assert.deepEqual(names(ordered), ['Window shade', 'Floor lamp']);
+  assert.equal(registration.getCachedRoomDetails(4), ordered);
+  assert.deepEqual(names(await registration.loadRoomDetails(9)), ['Floor lamp', 'Window shade']);
+
+  const otherDss = fixture({ ...options, settings: { ...options.settings, address: '192.168.1.51' } }).registration;
+  assert.deepEqual(names(await otherDss.loadRoomDetails(4)), ['Floor lamp', 'Window shade']);
+
+  includeNewDevice = true;
+  const restarted = fixture(options).registration;
+  const restored = await restarted.loadRoomDetails(4);
+  assert.deepEqual(names(restored), ['Window shade', 'Floor lamp', 'Ceiling light']);
+  await assert.rejects(restarted.saveDeviceOrder(original, customOrder), /device list changed/);
+  await restarted.saveDeviceOrder(restored, []);
+  assert.deepEqual(names(await fixture(options).registration.loadRoomDetails(4)), ['Ceiling light', 'Floor lamp', 'Window shade']);
+});
+
+const sceneDeviceDsuid = '3504175fe000000000000000000000000100';
+
+function deviceSceneFixture(options = {}) {
+  return fixture({
+    settings: { address, fingerprint, applicationTokenEnabled: true }, storedApplicationToken: token,
+    structureBody: JSON.stringify({
+      ok: true,
+      result: { apartment: { zones: [{
+        id: 4, name: 'Living room', isPresent: true,
+        devices: [{ name: 'Window shade', dsuid: sceneDeviceDsuid, isPresent: true, isValid: true }]
+      }] } }
+    }),
+    ...options
+  });
+}
+
+test('calls the up, down, and stop scenes with force and fresh application-session tokens', async () => {
+  let loginCount = 0;
+  const { registration, deviceSceneCalls, alerts } = deviceSceneFixture({
+    applicationLoginBody: () => JSON.stringify({ ok: true, result: { token: `session+${++loginCount}` } })
+  });
+
+  await registration.loadRoomDetails(4);
+  await Promise.all([5, 0, 15].map((scene) => registration.callDeviceScene(4, sceneDeviceDsuid, scene)));
+
+  assert.deepEqual(deviceSceneCalls, [5, 0, 15].map((scene, index) => ({
+    url: `https://${address}:8080/json/device/callScene?dsuid=${sceneDeviceDsuid}&sceneNumber=${scene}&force=true&token=session%2B${index + 2}`,
+    fingerprint
+  })));
+  assert.deepEqual(alerts, []);
+});
+
+test('shows the DSS error when a device scene is rejected', async () => {
+  const { registration, alerts } = deviceSceneFixture({
+    deviceSceneBody: '{"ok":false,"message":"Device not found"}'
+  });
+  await registration.loadRoomDetails(4);
+
+  await assert.rejects(registration.callDeviceScene(4, sceneDeviceDsuid, 15), /Device not found/);
+  assert.deepEqual(alerts, ['Device not found']);
+});
+
+test('shows the HTTP status for a failed device scene and redacts the session token', async () => {
+  const { registration, alerts } = deviceSceneFixture({
+    deviceSceneStatus: 403,
+    deviceSceneBody: JSON.stringify({ ok: false, message: `Access denied for ${applicationSessionToken}` })
+  });
+  await registration.loadRoomDetails(4);
+
+  await assert.rejects(registration.callDeviceScene(4, sceneDeviceDsuid, 0), /HTTP 403 · Access denied/);
+  assert.deepEqual(alerts, ['HTTP 403 · Access denied for [redacted]']);
+});
+
+test('does not send a device scene after changing the DSS address', async () => {
+  const { registration, deviceSceneCalls, applicationLoginCalls } = deviceSceneFixture();
+  await registration.loadRoomDetails(4);
+  await registration.saveAddress('192.168.1.51');
+
+  await assert.rejects(registration.callDeviceScene(4, sceneDeviceDsuid, 5), /no longer available/);
+  assert.deepEqual(deviceSceneCalls, []);
+  assert.equal(applicationLoginCalls.length, 1);
+});
+
+test('appends new rooms in alphabetical order and skips rooms missing from the DSS response', async () => {
+  const { registration } = fixture({
+    settings: { address, fingerprint, applicationTokenEnabled: true },
+    storedApplicationToken: token,
+    roomOrders: new Map([[JSON.stringify([address, fingerprint]), [9, 23, 8]]]),
+    structureBody: JSON.stringify({
+      ok: true,
+      result: { apartment: { zones: [
+        { id: 4, name: 'Living room', isPresent: true },
+        { id: 8, name: '', isPresent: true },
+        { id: 12, name: 'bedroom', isPresent: true },
+        { id: 9, name: 'Office', isPresent: true }
+      ] } }
+    })
+  });
+
+  assert.deepEqual((await registration.loadRooms()).map(({ id }) => id), [9, 8, 12, 4]);
+});
+
+test('does not save a draft from a different DSS connection', async () => {
+  const { registration } = fixture({
+    settings: { address, fingerprint, applicationTokenEnabled: true }, storedApplicationToken: token
+  });
+  const previousRooms = await registration.loadRooms();
+  await registration.saveAddress('192.168.1.51');
+
+  await assert.rejects(registration.saveRoomOrder(previousRooms, [8, 4, 9]), /room list changed/);
+});
+
+test('displays the DSS structure error, keeps the cached rooms, and clears them when the address changes', async () => {
+  let structureBody = structureSuccess;
+  const { registration, alerts } = fixture({
+    settings: { address, fingerprint, applicationTokenEnabled: true }, storedApplicationToken: token,
+    structureBody: () => structureBody
+  });
+  const cached = await registration.loadRooms();
+
+  structureBody = '{"ok":false,"message":"not logged in"}';
+  await assert.rejects(registration.loadRooms(), /not logged in/);
+  assert.deepEqual(alerts, ['not logged in']);
+  assert.deepEqual(registration.getCachedRooms(), cached);
+
+  await registration.saveAddress('192.168.1.51');
+  assert.deepEqual(registration.getCachedRooms(), []);
+});
+
+test('rejects apartment results with a malformed zones list', async () => {
+  const { registration, alerts } = fixture({
+    settings: { address, fingerprint, applicationTokenEnabled: true }, storedApplicationToken: token,
+    structureBody: '{"ok":true,"result":{"apartment":{"zones":null}}}'
+  });
+
+  await assert.rejects(registration.loadRooms(), /valid room list/);
+  assert.deepEqual(alerts, ['The DSS did not return a valid room list.']);
+  assert.deepEqual(registration.getCachedRooms(), []);
+});
+
+test('does not request rooms when application login fails', async () => {
+  const { registration, structureCalls } = fixture({
+    settings: { address, fingerprint, applicationTokenEnabled: true }, storedApplicationToken: token,
+    applicationLoginBody: '{"ok":false,"message":"Application token is invalid"}'
+  });
+
+  await assert.rejects(registration.loadRooms(), /Application token is invalid/);
+  assert.deepEqual(structureCalls, []);
+});
+
+test('enables the stored application token and signs in with it to cache the application session', async () => {
+  const { registration, loginCalls, loginLogs, enableCalls, applicationLoginCalls, alerts, stored, saved } = fixture();
   await registration.registerSaved();
 
   await registration.login(' example+user ', 'test&key=1 ');
@@ -79,7 +461,12 @@ test('signs in, caches the session token, and enables the stored application tok
     url: `https://192.168.1.50:8080/json/system/enableToken?applicationToken=${token}&token=${sessionToken}`,
     fingerprint
   }]);
-  assert.equal(registration.getSessionToken(), sessionToken);
+  assert.deepEqual(applicationLoginCalls, [{
+    url: `https://192.168.1.50:8080/json/system/loginApplication?loginToken=${token}`,
+    fingerprint
+  }]);
+  assert.equal(saved().applicationTokenEnabled, true);
+  assert.equal(registration.getSessionToken(), applicationSessionToken);
   assert.deepEqual(loginLogs, [{ status: 200, summary: '{"ok":true,"result":{"token":"[redacted]"}}' }]);
   assert.equal(registration.isSignedIn(), true);
   assert.equal(stored()?.token, token);
@@ -93,13 +480,14 @@ test('signs in, caches the session token, and enables the stored application tok
 test('does not complete sign-in while enableToken is still pending', async () => {
   let respond;
   const enableBody = new Promise((resolve) => { respond = resolve; });
-  const { registration, enableCalls } = fixture({ enableBody });
+  const { registration, enableCalls, applicationLoginCalls } = fixture({ enableBody });
   await registration.registerSaved();
 
   const signIn = registration.login('example-user', 'synthetic-password');
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(enableCalls.length, 1);
-  assert.equal(registration.getSessionToken(), sessionToken);
+  assert.deepEqual(applicationLoginCalls, []);
+  assert.equal(registration.getSessionToken(), undefined);
   assert.equal(registration.isSignedIn(), false);
 
   respond('{"ok":true}');
@@ -108,14 +496,80 @@ test('does not complete sign-in while enableToken is still pending', async () =>
 });
 
 test('shows the enableToken error and leaves sign-in incomplete when DSS says not logged in', async () => {
-  const { registration, alerts, stored } = fixture({ enableBody: '{"ok":false,"message":"not logged in"}' });
+  const { registration, alerts, stored, applicationLoginCalls } = fixture({
+    enableBody: '{"ok":false,"message":"not logged in"}'
+  });
   await registration.registerSaved();
 
   await assert.rejects(registration.login('example-user', 'synthetic-password'), /not logged in/);
   assert.deepEqual(alerts, ['not logged in']);
   assert.equal(registration.isSignedIn(), false);
-  assert.equal(registration.getSessionToken(), sessionToken);
+  assert.equal(registration.getSessionToken(), undefined);
+  assert.deepEqual(applicationLoginCalls, []);
   assert.equal(stored()?.token, token);
+});
+
+test('restores a saved application session without credentials and can obtain a fresh token for a functional request', async () => {
+  const encodedApplicationToken = 'application+token=&';
+  const { registration, applicationLoginCalls, loginCalls, enableCalls } = fixture({
+    settings: { address, fingerprint, applicationTokenEnabled: true },
+    storedApplicationToken: encodedApplicationToken
+  });
+
+  assert.equal(await registration.restoreApplicationSession(), true);
+  assert.equal(registration.getSessionToken(), applicationSessionToken);
+  assert.equal(await registration.getApplicationSessionToken(), applicationSessionToken);
+  assert.equal(applicationLoginCalls.length, 2);
+  assert.equal(applicationLoginCalls[0].url, 'https://192.168.1.50:8080/json/system/loginApplication?loginToken=application%2Btoken%3D%26');
+  assert.deepEqual(loginCalls, []);
+  assert.deepEqual(enableCalls, []);
+});
+
+test('tries a token saved by an older build before asking for credentials', async () => {
+  const { registration, loginCalls, applicationLoginCalls, saved } = fixture({
+    settings: { address, fingerprint }, storedApplicationToken: token
+  });
+
+  assert.equal(await registration.restoreApplicationSession(), true);
+  assert.equal(saved().applicationTokenEnabled, true);
+  assert.equal(applicationLoginCalls.length, 1);
+  assert.deepEqual(loginCalls, []);
+});
+
+test('does not attempt passwordless login for a newly issued token awaiting enablement', async () => {
+  const { registration, applicationLoginCalls } = fixture();
+  await registration.registerSaved();
+
+  assert.equal(await registration.restoreApplicationSession(), false);
+  assert.deepEqual(applicationLoginCalls, []);
+});
+
+test('shows an application login failure and allows retry with the stored application token', async () => {
+  let reply = '{"ok":false,"message":"Application token is invalid"}';
+  const { registration, alerts, loginCalls, enableCalls, saved } = fixture({ applicationLoginBody: () => reply });
+  await registration.registerSaved();
+
+  await assert.rejects(registration.login('example-user', 'synthetic-password'), /Application token is invalid/);
+  assert.deepEqual(alerts, ['Application token is invalid']);
+  assert.equal(registration.getSessionToken(), undefined);
+  assert.equal(registration.isSignedIn(), false);
+  assert.equal(saved().applicationTokenEnabled, true);
+
+  reply = applicationLoginSuccess;
+  assert.equal(await registration.getApplicationSessionToken(), applicationSessionToken);
+  assert.equal(loginCalls.length, 1);
+  assert.equal(enableCalls.length, 1);
+});
+
+test('requires a valid result.token from loginApplication even when ok is true', async () => {
+  const { registration, alerts } = fixture({
+    settings: { address, fingerprint, applicationTokenEnabled: true }, storedApplicationToken: token,
+    applicationLoginBody: '{"ok":true,"result":{"token":""}}'
+  });
+
+  await assert.rejects(registration.restoreApplicationSession(), /valid session token/);
+  assert.equal(registration.isSignedIn(), false);
+  assert.deepEqual(alerts, ['The DSS did not return a valid session token.']);
 });
 
 test('requires a boolean ok response from enableToken and redacts echoed tokens', async () => {
@@ -193,7 +647,7 @@ test('prefixes the DSS application name with the encoded Android model and store
   assert.equal(await registration.registerSaved(), true);
   assert.deepEqual(probes, [address]);
   assert.deepEqual(prompts, [{ address, fingerprint }]);
-  assert.deepEqual(saved(), { address, fingerprint });
+  assert.deepEqual(saved(), { address, fingerprint, applicationTokenEnabled: false });
   assert.deepEqual(calls, [{
     url: 'https://192.168.1.50:8080/json/system/requestApplicationToken?applicationName=Pixel%208%2B%3A%20ds%20Home%20Shade',
     fingerprint
@@ -374,6 +828,7 @@ test('a failed request can be retried', async () => {
   let stored;
   const registration = createDssRegistration({
     loadSettings: async () => ({ address, fingerprint }),
+    saveSettings: async () => {},
     hasToken: async () => stored !== undefined,
     requestToken: async () => {
       if (++attempts === 1) throw new Error('DSS offline');

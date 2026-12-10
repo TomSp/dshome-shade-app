@@ -5,7 +5,7 @@ import { dssRegistration } from './dss';
 
 type DssLoginState = {
   signedIn: boolean;
-  promptLogin: () => void;
+  promptLogin: () => Promise<void>;
   saveDssAddress: (address: string) => Promise<void>;
 };
 
@@ -20,8 +20,17 @@ export function useDssLogin() {
 export function DssLoginProvider({ children }: { children: ReactNode }) {
   const [visible, setVisible] = useState(false);
   const [signedIn, setSignedIn] = useState(dssRegistration.isSignedIn);
-  const promptLogin = useCallback(() => {
-    if (!dssRegistration.isSignedIn()) setVisible(true);
+  const promptLogin = useCallback(async () => {
+    try {
+      if (await dssRegistration.restoreApplicationSession()) {
+        setSignedIn(true);
+      } else {
+        setVisible(true);
+      }
+    } catch {
+      // The shared HTTP client displays application-login failures.
+      setSignedIn(false);
+    }
   }, []);
   const saveDssAddress = useCallback(async (address: string) => {
     try {
@@ -34,7 +43,7 @@ export function DssLoginProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     let active = true;
     void dssRegistration.registerSaved().then((registered) => {
-      if (active && registered) promptLogin();
+      if (active && registered) return promptLogin();
     }).catch(() => undefined);
     return () => { active = false; };
   }, [promptLogin]);
@@ -57,6 +66,7 @@ function DssLoginDialog({ close, onSuccess }: { close: () => void; onSuccess: ()
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [retryApplicationLogin, setRetryApplicationLogin] = useState(false);
   const [status, setStatus] = useState('');
   const pending = useRef(false);
   const passwordInput = useRef<ComponentRef<typeof TextInput>>(null);
@@ -69,25 +79,37 @@ function DssLoginDialog({ close, onSuccess }: { close: () => void; onSuccess: ()
 
   async function submit() {
     if (pending.current) return;
-    if (!username.trim() || !password) {
+    if (!retryApplicationLogin && (!username.trim() || !password)) {
       setStatus('Enter your DSS username and password.');
       return;
     }
 
     pending.current = true;
     setSubmitting(true);
-    setStatus('Signing in…');
+    setStatus(retryApplicationLogin ? 'Opening the application session…' : 'Signing in…');
     setPassword('');
     Keyboard.dismiss();
     let enabling = false;
+    let openingSession = retryApplicationLogin;
     try {
-      await dssRegistration.login(username, password, () => {
-        enabling = true;
-        setStatus('Enabling the application token…');
-      });
+      if (retryApplicationLogin) {
+        await dssRegistration.getApplicationSessionToken();
+      } else {
+        await dssRegistration.login(username, password, (phase) => {
+          if (phase === 'enable-token') {
+            enabling = true;
+            setStatus('Enabling the application token…');
+          } else {
+            openingSession = true;
+            setRetryApplicationLogin(true);
+            setStatus('Opening the application session…');
+          }
+        });
+      }
       onSuccess();
     } catch {
-      setStatus(enabling
+      setStatus(openingSession ? 'Could not open the application session. Try again.'
+        : enabling
         ? 'The application token could not be enabled. Sign in again to retry.'
         : 'Sign-in failed. Check your credentials or connection and try again.');
     } finally {
@@ -105,35 +127,39 @@ function DssLoginDialog({ close, onSuccess }: { close: () => void; onSuccess: ()
       >
         <View accessibilityViewIsModal style={styles.dialog}>
           <Text accessibilityRole="header" style={styles.title}>Sign in to digitalSTROM</Text>
-          <Text style={styles.label}>Username</Text>
-          <TextInput
-            accessibilityLabel="DSS username"
-            autoCapitalize="none"
-            autoComplete="off"
-            autoCorrect={false}
-            editable={!submitting}
-            onChangeText={setUsername}
-            onSubmitEditing={() => passwordInput.current?.focus()}
-            returnKeyType="next"
-            submitBehavior="submit"
-            style={styles.input}
-            value={username}
-          />
-          <Text style={styles.label}>Password</Text>
-          <TextInput
-            ref={passwordInput}
-            accessibilityLabel="DSS password"
-            autoCapitalize="none"
-            autoComplete="off"
-            autoCorrect={false}
-            editable={!submitting}
-            onChangeText={setPassword}
-            onSubmitEditing={submit}
-            returnKeyType="go"
-            secureTextEntry
-            style={styles.input}
-            value={password}
-          />
+          {!retryApplicationLogin && (
+            <>
+              <Text style={styles.label}>Username</Text>
+              <TextInput
+                accessibilityLabel="DSS username"
+                autoCapitalize="none"
+                autoComplete="off"
+                autoCorrect={false}
+                editable={!submitting}
+                onChangeText={setUsername}
+                onSubmitEditing={() => passwordInput.current?.focus()}
+                returnKeyType="next"
+                submitBehavior="submit"
+                style={styles.input}
+                value={username}
+              />
+              <Text style={styles.label}>Password</Text>
+              <TextInput
+                ref={passwordInput}
+                accessibilityLabel="DSS password"
+                autoCapitalize="none"
+                autoComplete="off"
+                autoCorrect={false}
+                editable={!submitting}
+                onChangeText={setPassword}
+                onSubmitEditing={submit}
+                returnKeyType="go"
+                secureTextEntry
+                style={styles.input}
+                value={password}
+              />
+            </>
+          )}
           {!!status && <Text accessibilityLiveRegion="polite" style={styles.status}>{status}</Text>}
           <View style={styles.actions}>
             <Pressable accessibilityRole="button" disabled={submitting} onPress={cancel} style={styles.action}>
@@ -146,7 +172,7 @@ function DssLoginDialog({ close, onSuccess }: { close: () => void; onSuccess: ()
               onPress={submit}
               style={[styles.action, styles.submit, submitting && styles.dimmed]}
             >
-              <Text style={styles.submitLabel}>Sign in</Text>
+              <Text style={styles.submitLabel}>{retryApplicationLogin ? 'Retry sign-in' : 'Sign in'}</Text>
             </Pressable>
           </View>
         </View>

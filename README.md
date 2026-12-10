@@ -1,6 +1,6 @@
 # ds Home Shade
 
-An Android project inspired by the shade controls in the legacy digitalSTROM dS Home Control app (`com.aizo.digitalstrom.control`). **Settings** saves the local digitalSTROM Server IP. On first connection, confirm the server certificate before the app requests an application token. Shade movement is simulated.
+An Android project inspired by the shade controls in the legacy digitalSTROM dS Home Control app (`com.aizo.digitalstrom.control`). **Settings** saves the local digitalSTROM Server IP. On first connection, confirm the server certificate before the app requests an application token. After sign-in, the main screen lists rooms marked present by the DSS.
 
 See the [project specification](specs/spec.md) for current behavior, project structure, and build and release workflows.
 
@@ -28,3 +28,7 @@ Expo regenerates `android/` during native and release builds. The device runner 
 ## Release signing
 
 The [release build script](scripts/build-release.sh) uses a local upload keystore and retrieves its passwords through Secret Service and KeePassXC. Use [the publish script](scripts/release.sh) to create a tagged GitHub release.
+
+## Pending DSS application tokens
+
+Run `./scripts/deleteToken.sh <DSS-host>` to remove a specific pending application token from the DSS. The script prompts for the token and DSS credentials. Set `DSS_CA_CERT` to a trusted certificate or CA file if your DSS uses a private certificate.

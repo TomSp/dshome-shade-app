@@ -1,9 +1,9 @@
-import { Link, Stack } from 'expo-router';
+import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { Pressable, StyleSheet, Text } from 'react-native';
 
 import { DssLoginProvider } from '../settings/DssLoginPrompt';
-import { APPLICATION_NAME } from '../settings/dssRegistration';
+
+export const unstable_settings = { anchor: '(tabs)' };
 
 export default function RootLayout() {
   return (
@@ -17,26 +17,10 @@ export default function RootLayout() {
           contentStyle: { backgroundColor: '#f4f3ed' }
         }}
       >
-        <Stack.Screen
-          name="index"
-          options={{
-            title: APPLICATION_NAME,
-            headerRight: () => (
-              <Link href="/settings" asChild>
-                <Pressable style={styles.settingsLink}>
-                  <Text style={styles.settingsLabel}>Settings</Text>
-                </Pressable>
-              </Link>
-            )
-          }}
-        />
+        <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
         <Stack.Screen name="settings" options={{ title: 'Settings' }} />
+        <Stack.Screen name="room/[id]" options={{ title: 'Room' }} />
       </Stack>
     </DssLoginProvider>
   );
 }
-
-const styles = StyleSheet.create({
-  settingsLink: { minHeight: 48, justifyContent: 'center', paddingHorizontal: 8 },
-  settingsLabel: { color: '#225441', fontSize: 15, fontWeight: '600' }
-});

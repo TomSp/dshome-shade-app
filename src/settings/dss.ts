@@ -13,12 +13,33 @@ type DssModule = {
   requestLogin(url: string, fingerprint: string): Promise<HttpResponse>;
   logLoginResponse?(status: number, summary: string): void;
   requestEnableToken(url: string, fingerprint: string): Promise<HttpResponse>;
+  requestApplicationLogin(url: string, fingerprint: string): Promise<HttpResponse>;
+  requestApartmentStructure(url: string, fingerprint: string): Promise<HttpResponse>;
+  requestDeviceScene(url: string, fingerprint: string): Promise<HttpResponse>;
+  requestEvents(url: string, fingerprint: string): Promise<HttpResponse>;
   getApplicationToken(server: string): Promise<string | null>;
   hasToken(server: string): Promise<boolean>;
   storeToken(server: string, token: string): Promise<void>;
   clearToken(): Promise<void>;
   logRegistrationSkipped?(reason: RegistrationSkipReason): void;
 };
+
+const ROOM_ORDER_KEY = 'dshome-shade.room-order.';
+const DEVICE_ORDER_KEY = 'dshome-shade.device-order.';
+
+async function loadDeviceOrder(server: string, roomId: number): Promise<readonly string[]> {
+  const value = await AsyncStorage.getItem(`${DEVICE_ORDER_KEY}${server}.${roomId}`);
+  const stored: unknown = value === null ? [] : JSON.parse(value);
+  return Array.isArray(stored) ? stored.filter((key): key is string => typeof key === 'string') : [];
+}
+
+async function loadRoomOrder(server: string): Promise<readonly number[]> {
+  const value = await AsyncStorage.getItem(ROOM_ORDER_KEY + server);
+  const stored: unknown = value === null ? [] : JSON.parse(value);
+  return Array.isArray(stored)
+    ? stored.filter((id): id is number => typeof id === 'number' && Number.isSafeInteger(id) && id >= 0)
+    : [];
+}
 
 function nativeDss() {
   return requireNativeModule<DssModule>('DshomeDss');
@@ -42,7 +63,9 @@ export async function loadDssSettings(): Promise<DssSettings> {
       ? settings.fingerprint
       : undefined;
     const certificateDeclined = 'certificateDeclined' in settings && settings.certificateDeclined === true;
-    return { address: settings.address, fingerprint, certificateDeclined };
+    const applicationTokenEnabled = 'applicationTokenEnabled' in settings &&
+      typeof settings.applicationTokenEnabled === 'boolean' ? settings.applicationTokenEnabled : undefined;
+    return { address: settings.address, fingerprint, certificateDeclined, applicationTokenEnabled };
   }
 
   throw new Error('Invalid saved DSS settings.');
@@ -75,6 +98,19 @@ export const dssRegistration = createDssRegistration({
   requestLogin: (url, fingerprint) => nativeDss().requestLogin(url, fingerprint),
   logLoginResponse: (status, summary) => nativeDss().logLoginResponse?.(status, summary),
   requestEnableToken: (url, fingerprint) => nativeDss().requestEnableToken(url, fingerprint),
+  requestApplicationLogin: (url, fingerprint) => nativeDss().requestApplicationLogin(url, fingerprint),
+  requestApartmentStructure: (url, fingerprint) => nativeDss().requestApartmentStructure(url, fingerprint),
+  requestDeviceScene: (url, fingerprint) => nativeDss().requestDeviceScene(url, fingerprint),
+  requestEvents: (url, fingerprint) => nativeDss().requestEvents(url, fingerprint),
+  loadRoomOrder,
+  storeRoomOrder: (server, order) => order.length
+    ? AsyncStorage.setItem(ROOM_ORDER_KEY + server, JSON.stringify(order))
+    : AsyncStorage.removeItem(ROOM_ORDER_KEY + server),
+  loadDeviceOrder,
+  storeDeviceOrder: (server, roomId, order) => {
+    const key = `${DEVICE_ORDER_KEY}${server}.${roomId}`;
+    return order.length ? AsyncStorage.setItem(key, JSON.stringify(order)) : AsyncStorage.removeItem(key);
+  },
   showHttpError,
   logRegistrationSkipped: (reason) =>
     requireOptionalNativeModule<DssModule>('DshomeDss')?.logRegistrationSkipped?.(reason),

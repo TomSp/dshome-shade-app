@@ -61,9 +61,9 @@ export default function SettingsScreen() {
         setFeedback({ text: 'Checking DSS registration…' });
         try {
           const registered = await dssRegistration.registerSaved();
-          if (registered) promptLogin();
+          if (registered) await promptLogin();
           setFeedback(registered
-            ? { text: 'Application token stored. Sign in to enable it.' }
+            ? { text: 'Application token stored.' }
             : { text: 'DSS certificate declined. Clear the saved address to start setup again.', error: true });
         } catch {
           setFeedback({ text: 'Address saved. Registration failed. Save again to retry.', error: true });
