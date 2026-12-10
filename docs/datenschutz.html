@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta name="description" content="Datenschutzerklärung für die Android-App ds Home Shade und diese Webseite.">
+  <title>Datenschutzerklärung für ds Home Shade</title>
+  <style>
+    :root {
+      color-scheme: light;
+      font-family: system-ui, sans-serif;
+      line-height: 1.65;
+      color: #182b24;
+      background: #f4f3ed;
+    }
+
+    body {
+      margin: 0;
+      border-top: 0.35rem solid #225441;
+    }
+
+    main {
+      max-width: 46rem;
+      margin-inline: auto;
+      padding: clamp(1.25rem, 5vw, 3.5rem);
+    }
+
+    header {
+      border-bottom: 1px solid #dce4de;
+      padding-bottom: 1.25rem;
+    }
+
+    h1, h2 {
+      line-height: 1.2;
+      color: #182b24;
+    }
+
+    h1 {
+      font-size: clamp(2rem, 6vw, 3.2rem);
+      margin: 0 0 0.65rem;
+    }
+
+    h2 {
+      font-size: 1.3rem;
+      margin: 2rem 0 0.65rem;
+    }
+
+    p, ul {
+      margin: 0 0 0.8rem;
+    }
+
+    address {
+      font-style: normal;
+      overflow-wrap: anywhere;
+    }
+
+    a {
+      color: #225441;
+      text-underline-offset: 0.14em;
+    }
+
+    a:focus-visible {
+      outline: 2px solid #225441;
+      outline-offset: 0.2em;
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <h1>Datenschutzerklärung für ds Home Shade</h1>
+      <p>Diese Erklärung gilt für die Android-App ds Home Shade und diese Webseite.</p>
+      <p>Stand <time datetime="2026-12-10">10. Dezember 2026</time></p>
+    </header>
+
+    <section>
+      <h2>Verantwortlicher und Kontakt</h2>
+      <p>Verantwortlich für die hier beschriebene Datenverarbeitung durch den Anbieter von ds Home Shade ist Thomas Spengler.</p>
+      <address><a href="mailto:tom@spengler.berlin">tom@spengler.berlin</a></address>
+    </section>
+
+    <section>
+      <h2>Verbindung zum digitalSTROM-Server</h2>
+      <p>ds Home Shade zeigt Räume, Geräte und Aktionen deiner digitalSTROM-Installation an und sendet Befehle zur Beschattung. Dazu verbindet sich die App per HTTPS mit dem digitalSTROM-Server (DSS), dessen IP-Adresse du eingibst. Beim ersten Verbinden zeigt die App den Fingerabdruck des Serverzertifikats an. Weitere Anfragen setzen das bestätigte und gültige Zertifikat voraus.</p>
+      <ul>
+        <li><strong>Registrierung und Anmeldung.</strong> Bei der Registrierung übermittelt die App ihren Namen und, sofern Android einen Modellnamen liefert, auch die Modellbezeichnung deines Smartphones an den DSS. Für die Freigabe meldest du dich mit einem vorhandenen DSS-Benutzernamen und Passwort an. Die App sendet diese Zugangsdaten an den DSS und verwendet anschließend App- und Sitzungstoken für weitere Anfragen. Ein Konto beim App-Anbieter ist dafür nicht erforderlich.</li>
+        <li><strong>Räume und Geräte.</strong> Der DSS liefert unter anderem Namen, Kennungen und Verfügbarkeitsangaben zu Räumen, Geräten und Aktionen. Wenn du eine Jalousie steuerst, sendet die App die Gerätekennung (dSUID) und den ausgewählten Befehl an den DSS.</li>
+      </ul>
+      <p>Die App-Anfragen gehen an den eingerichteten DSS. Der App-Anbieter erhält diese Daten nicht über einen eigenen Server. Die App verwendet keine Werbe- oder Analysedienste und sendet keine Diagnosedaten an den App-Anbieter. Soweit der App-Anbieter bei der Bereitstellung der von dir angeforderten Funktionen personenbezogene Daten verarbeitet, beruht dies auf Art. 6 Abs. 1 Buchst. b DSGVO, sofern die Verarbeitung für einen Vertrag über die App oder für vorvertragliche Maßnahmen auf deine Anfrage erforderlich ist.</p>
+    </section>
+
+    <section>
+      <h2>Speicherung und Löschen</h2>
+      <p>Auf deinem Smartphone speichert die App die DSS-Adresse, die Entscheidung zum Serverzertifikat, dessen bestätigten Fingerabdruck, den Freigabestatus und deine eigene Sortierung von Räumen und Geräten. Das App-Token wird verschlüsselt gespeichert. Der Schlüssel liegt im Android Keystore. Benutzername und Passwort werden nicht dauerhaft gespeichert. Sitzungstoken und abgerufene Raum-, Geräte- und Aktionslisten hält die App nur im Arbeitsspeicher. Eine gespeicherte Sortierung enthält Raum- und Gerätekennungen oder den Gerätenamen, falls keine dSUID verfügbar ist.</p>
+      <p>Du kannst eine eigene Sortierung über <strong>Reset to alphabetical</strong> und <strong>Save order</strong> löschen. Wenn du die DSS-Adresse in den App-Einstellungen änderst oder leer speicherst, entfernt die App das bisherige App-Token und setzt die Zertifikatsentscheidung zurück. Die übrigen gespeicherten App-Daten kannst du in den Android-Einstellungen unter <strong>Apps → ds Home Shade → Speicher → Daten löschen</strong> entfernen. Die Bezeichnungen können je nach Gerät abweichen.</p>
+      <p>Je nach Android-Sicherungseinstellungen können die gespeicherten Einstellungen und Sortierungen in einer Systemsicherung enthalten sein. Das verschlüsselte App-Token ist vom Android-Backup ausgeschlossen. <a href="https://developer.android.com/identity/data/autobackup">Informationen zur Android-Datensicherung</a>.</p>
+      <p>Für Einträge, App-Freigaben und Protokolle auf dem DSS gelten die Einstellungen und Speicherregeln des Serverbetreibers. Das Löschen der App-Daten auf dem Smartphone lässt diese Einträge bestehen. Die App-Freigabe kannst du auf dem DSS widerrufen oder von dessen Administrator entfernen lassen.</p>
+    </section>
+
+    <section>
+      <h2>Diagnose auf dem Smartphone</h2>
+      <p>Für die Fehlersuche schreibt die App technische Angaben in das Android-Systemprotokoll (Logcat). Dazu gehören Anfragepfade, Angaben zu Anmeldeantworten und bei Steuerbefehlen die Gerätekennung sowie der angeforderte Befehl. Die App maskiert Anmelde- und Tokenwerte in diesen Diagnoseeinträgen. Das System verwaltet die Dauer der Protokollspeicherung. Die App übermittelt die Protokolle nicht automatisch.</p>
+    </section>
+
+    <section>
+      <h2>Hosting dieser Webseite</h2>
+      <p>Beim Abruf dieser Erklärung über GitHub Pages erhält GitHub die für die Auslieferung erforderlichen Verbindungsdaten. GitHub gibt an, die IP-Adresse von Besuchern zu Sicherheitszwecken zu speichern. Die HTML-Seite bindet keine Analyse- oder Werbedienste ein. Die Bereitstellung und Absicherung der Seite liegt im berechtigten Interesse des Anbieters nach Art. 6 Abs. 1 Buchst. f DSGVO. <a href="https://docs.github.com/en/pages/getting-started-with-github-pages/what-is-github-pages#data-collection">Hinweise zur Datenerfassung bei GitHub Pages</a>. <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">GitHub-Datenschutzerklärung zu Aufbewahrung und internationalen Übermittlungen</a>.</p>
+    </section>
+
+    <section>
+      <h2>Kontaktaufnahme per E-Mail</h2>
+      <p>Wenn du den Anbieter per E-Mail kontaktierst, verarbeitet er deine E-Mail-Adresse, den Inhalt deiner Nachricht und die Angaben, die du ihm für die Bearbeitung deiner Anfrage mitteilst. Bei Anfragen zu einem bestehenden oder möglichen Vertrag gilt Art. 6 Abs. 1 Buchst. b DSGVO. Bei anderen Anfragen beruht die Verarbeitung auf dem berechtigten Interesse, Anfragen zu beantworten, nach Art. 6 Abs. 1 Buchst. f DSGVO. Gesetzlich vorgeschriebene Bearbeitungen erfolgen auf Grundlage von Art. 6 Abs. 1 Buchst. c DSGVO.</p>
+      <p>Die Korrespondenz wird gelöscht, sobald die Bearbeitung abgeschlossen ist und die Daten dafür nicht mehr benötigt werden. Gesetzliche Aufbewahrungspflichten und die Geltendmachung oder Abwehr von Rechtsansprüchen können eine längere Aufbewahrung erfordern.</p>
+    </section>
+
+    <section>
+      <h2>Deine Datenschutzrechte</h2>
+      <p>Unter den gesetzlichen Voraussetzungen hast du das Recht auf Auskunft, Berichtigung, Löschung, Einschränkung der Verarbeitung und Datenübertragbarkeit. Beruht die Verarbeitung auf berechtigten Interessen, kannst du aus Gründen, die sich aus deiner besonderen Situation ergeben, Widerspruch einlegen. Du kannst dich außerdem bei einer Datenschutzaufsichtsbehörde beschweren, etwa an deinem gewöhnlichen Aufenthaltsort, deinem Arbeitsplatz oder am Ort eines mutmaßlichen Verstoßes.</p>
+      <p>Für Datenschutzanfragen nutze bitte den oben genannten Kontakt. <a href="https://eur-lex.europa.eu/eli/reg/2016/679/oj/deu">Datenschutz-Grundverordnung im Wortlaut</a>.</p>
+    </section>
+  </main>
+</body>
+</html>
