@@ -1,6 +1,5 @@
 #!/bin/sh
 set -eu
-set -x
 ROOT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 BUILD_DIR="$ROOT_DIR/build"
 ANDROID_DIR="$ROOT_DIR/android"

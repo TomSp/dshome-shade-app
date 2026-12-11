@@ -8,6 +8,8 @@ See the [project specification](specs/spec.md) for current behavior, project str
 
 Use Node.js 24.15+ on the Node 24 line or Node 26, a full JDK, and the [Android SDK packages](specs/spec.md#android-build-and-release).
 
+Run `./scripts/prepare.sh` with Ruby and RubyGems available to install Fastlane for your user, then recreate the repo-local Android SDK and prepare the emulator. The script reuses an existing Fastlane installation.
+
 ```sh
 npm ci
 npm test
@@ -27,7 +29,15 @@ Expo regenerates `android/` during native and release builds. The device runner 
 
 ## Release signing
 
-The [release build script](scripts/build-release.sh) uses a local upload keystore and retrieves its passwords through Secret Service and KeePassXC. Use [the publish script](scripts/release.sh) to create a tagged GitHub release.
+The [release build script](scripts/build-release.sh) uses a local upload keystore and retrieves its passwords through Secret Service and KeePassXC. The [publish script](scripts/release.sh) creates a tagged GitHub release, pushes the next patch version, then uploads the signed AAB as a draft to the [Google Play listing](https://play.google.com/console/u/1/developers/5158770959662044026/app/4974027562496272067/app-dashboard) for `berlin.spengler.dshome.shade.app`.
+
+Run `./scripts/prepare.sh` to install [Fastlane](https://docs.fastlane.tools/getting-started/android/setup/). Enable the [Google Play Developer API](https://developers.google.com/android-publisher/getting_started) and grant a service account release access to this app's testing track in Play Console. Google Play must already have an initial build uploaded through the console. Keep the service-account JSON key outside the repository and pass its path when releasing.
+
+```sh
+PLAY_SERVICE_ACCOUNT_JSON="$HOME/.config/dshome-shade/play-service-account.json" ./scripts/release.sh
+```
+
+The default track is `internal`. Set `PLAY_TRACK` to use a different track. The release remains a draft for review in the console. If Play rejects the upload after GitHub succeeds, check the track in Play Console and run `./scripts/upload-play-store.sh` with the same environment to retry the existing AAB. You can also pass the path to a specific AAB.
 
 ## Pending DSS application tokens
 

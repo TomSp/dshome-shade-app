@@ -83,11 +83,13 @@ The project version in `package.json` and the Expo version in `app.json` must ma
 | --- | --- |
 | Run unit tests | `npm test` |
 | Check TypeScript | `npm run typecheck` |
+| Prepare build tools | `./scripts/prepare.sh` reuses Fastlane or installs it in the current user's RubyGems directory, checks that it runs, and then calls `scripts/mirror-android-sdk.sh` to recreate the repo-local Android SDK and prepare the emulator. |
 | Generate the native project | `npm run build:native -- production` or `npm run build:native -- test` installs npm dependencies in the repository's `node_modules/`, regenerates `android/`, and copies it to `build/android/`. |
 | Start the emulator | `npm run emulator` starts the `dshome_shade_api36` AVD and waits for Android to boot. Set `ANDROID_AVD_HOME` to use a different AVD directory. |
 | Install and run the test app | `npm run android` uses the first Android target available through ADB, whether a USB device or an emulator. It starts Gradle with the Node.js environment from the current terminal and avoids reusing an existing Gradle daemon. |
 | Build release artifacts | `npm run build:release` builds the production APK and AAB as `build/artifacts/dshome-shade-release.apk` and `build/artifacts/dshome-shade-release.aab`. The current release script uses a local upload keystore and reads its passwords through Secret Service and KeePassXC. |
-| Publish to GitHub | `./scripts/release.sh` uses a clean Git worktree and GitHub CLI access. It builds both artifacts, prompts for release notes, publishes a tagged GitHub release, then commits and pushes the next patch version. `--minor` bumps the minor version before release. |
+| Publish a release | `./scripts/release.sh` checks for Fastlane on `PATH` or in the current user's RubyGems bin directory and a service-account JSON key in `PLAY_SERVICE_ACCOUNT_JSON`. It builds both artifacts, prompts for release notes, publishes a tagged GitHub release, commits and pushes the next patch version, then uploads the AAB to Google Play as a draft. `PLAY_TRACK` defaults to `internal`. `--minor` bumps the minor version before release. |
+| Retry a Google Play upload | `./scripts/upload-play-store.sh [path/to/release.aab]` uploads an existing signed AAB to the configured track as a draft. It defaults to `build/artifacts/dshome-shade-release.aab`. |
 
 The build and run scripts use `ANDROID_SDK_ROOT`, then `ANDROID_HOME`, then `sdk/android-sdk`. [The SDK setup helper](../scripts/mirror-android-sdk.sh) recreates the repo-local SDK directory and prepares the default API 36 emulator.
 
