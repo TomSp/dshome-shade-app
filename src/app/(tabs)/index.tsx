@@ -1,8 +1,10 @@
 import { useRouter } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { TabHeading } from '../../components/TabHeading';
+import { listButtonHeight } from '../../components/listButtonHeight';
 import { orderRooms, roomName, type DssRoom } from '../../rooms/dssRooms';
 import { ReorderArrows, ReorderButton, ReorderToolbar } from '../../rooms/ReorderControls';
 import { dssRegistration } from '../../settings/dss';
@@ -16,7 +18,7 @@ export default function HomeScreen() {
       <ScrollView contentContainerStyle={styles.content}>
         {signedIn ? <RoomList /> : (
           <>
-            <RoomsHeader />
+            <TabHeading title="Rooms" />
             <Text style={styles.status}>Sign in to your DSS from Settings to load rooms.</Text>
           </>
         )}
@@ -25,17 +27,10 @@ export default function HomeScreen() {
   );
 }
 
-function RoomsHeader({ onReorder }: { onReorder?: () => void }) {
-  return (
-    <View style={styles.heading}>
-      <Text accessibilityRole="header" style={styles.title}>Rooms</Text>
-      {onReorder && <ReorderButton label="Reorder rooms" onPress={onReorder} />}
-    </View>
-  );
-}
-
 function RoomList() {
   const router = useRouter();
+  const { fontScale } = useWindowDimensions();
+  const minHeight = listButtonHeight(fontScale);
   const [rooms, setRooms] = useState(dssRegistration.getCachedRooms);
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [attempt, setAttempt] = useState(0);
@@ -96,7 +91,9 @@ function RoomList() {
 
   return (
     <>
-      <RoomsHeader onReorder={canReorder ? () => setDraft({ items: rooms, alphabetical: false }) : undefined} />
+      <TabHeading title="Rooms">
+        {canReorder && <ReorderButton label="Reorder rooms" onPress={() => setDraft({ items: rooms, alphabetical: false })} />}
+      </TabHeading>
       {draft && (
         <ReorderToolbar
           saving={savingOrder}
@@ -119,7 +116,7 @@ function RoomList() {
               key={room.id}
               accessibilityRole="button"
               onPress={() => router.push({ pathname: '/room/[id]', params: { id: String(room.id) } })}
-              style={({ pressed }) => [styles.room, pressed && styles.pressed]}
+              style={({ pressed }) => [styles.room, { minHeight }, pressed && styles.pressed]}
             >
               <Text style={styles.roomName}>{name}</Text>
             </Pressable>
@@ -174,8 +171,6 @@ const styles = StyleSheet.create({
     paddingBottom: 24,
     gap: 12
   },
-  heading: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between', minHeight: 48 },
-  title: { color: '#182b24', fontSize: 36, fontWeight: '700' },
   status: { color: '#465b51', fontSize: 15, lineHeight: 22 },
   room: {
     alignItems: 'center',
@@ -187,7 +182,7 @@ const styles = StyleSheet.create({
     gap: 8,
     padding: 16
   },
-  roomName: { color: '#182b24', flex: 1, fontSize: 19, fontWeight: '600' },
+  roomName: { color: '#182b24', flex: 1, fontSize: 19, fontWeight: '600', lineHeight: 24, includeFontPadding: false },
   error: { alignItems: 'flex-start', gap: 8 },
   retry: {
     backgroundColor: '#225441',

@@ -94,6 +94,10 @@ class DssModule : Module() {
       }
     }
 
+    AsyncFunction("requestRaiseEvent") Coroutine { url: String, fingerprint: String ->
+      withContext(Dispatchers.IO) { getJson(url, fingerprint, "/json/event/raise") }
+    }
+
     AsyncFunction("hasToken") { server: String ->
       tokenStore().hasToken(server)
     }

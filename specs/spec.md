@@ -18,11 +18,17 @@ The app caches active devices by room in memory, including each device's name an
 
 The **Reorder devices** icon beside the room title opens arrows to move devices up or down. **Save order** stores the order on the phone for that DSS address, certificate, and room. It identifies each device by dSUID when available and by display name otherwise. New devices appear alphabetically after devices in the saved order. **Cancel** discards edits. To remove the custom order, choose **Reset to alphabetical** and save.
 
-Each device row shows **Up**, **Down**, and **Stop** icon buttons on the right. For devices with a cached dSUID, tapping a button sends `GET /json/device/callScene` on port `8080` with `dsuid`, `sceneNumber`, `force=true`, and a fresh application-session `token`. The scene numbers are `5` for **Up**, `0` for **Down**, and `15` for **Stop**. The app expects `ok: true` and shows failures through the shared error popup. Controls are disabled for devices without a dSUID.
+Each device row shows **Up**, **Down**, and **Stop** icon buttons on the right. Enabled controls show a green pressed highlight and ripple. For devices with a cached dSUID, tapping a button sends `GET /json/device/callScene` on port `8080` with `dsuid`, `sceneNumber`, `force=true`, and a fresh application-session `token`. The scene numbers are `5` for **Up**, `0` for **Down**, and `15` for **Stop**. The app expects `ok: true` and shows failures through the shared error popup. Controls are disabled for devices without a dSUID.
 
 ## Actions
 
-Select the **Actions** tab to see the action list. Opening it while signed in sends `GET /json/property/query` on port `8080` with `query=/usr/events/*(id,name,disabled)` and a fresh application-session `token`. The app requires `ok: true` and reads `result.events`. Each returned event name appears as an action button, with a label for entries disabled on the DSS. The buttons currently display the entries only. Query failures use the shared HTTP error popup and offer **Retry**.
+Select the **Actions** tab to see the action list. Opening it while signed in sends `GET /json/property/query` on port `8080` with `query=/usr/events/*(id,name,disabled)` and a fresh application-session `token`. The app requires `ok: true` and reads `result.events`. Each returned event name appears as an action button, with a label for entries disabled on the DSS. Query failures use the shared HTTP error popup and offer **Retry**.
+
+Tapping an enabled action outside edit mode shows a green pressed highlight and ripple, then sends `GET /json/event/raise` with `name=highlevelevent`, the URL-encoded value `id=<event ID>` in `parameter`, and a fresh application-session `token`. The DSS must respond with `ok: true`. Failures use the shared HTTP error popup.
+
+The Actions tab refreshes without a loading message. Action buttons have a uniform width in a two-column grid and use the standard room button height. Their white background, border, and dark text match the room page. Entries disabled on the DSS have a muted background and a status label. Narrow windows and larger system text sizes use one column.
+
+Both tabs display **ds Home Shade** in the app bar and use the same style for their **Rooms** and **Actions** page headings. Tap **Edit actions**, then press and hold a button or empty slot to drag it. **Add empty slot** creates a gap you can move anywhere in the grid. Dropping a button into a gap leaves its former spot empty. The **×** on a button hides the action and leaves an empty slot. The **×** on an empty slot removes it. **Show** below the grid restores a hidden action at the end. **Save changes** stores the layout, empty slots, and hidden action IDs on the phone for that DSS address and certificate. **Cancel** discards the draft, as does leaving and reopening the tab before saving. New actions appear at the end. Local visibility does not change the enabled status on the DSS.
 
 ## Server settings
 

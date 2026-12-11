@@ -34,7 +34,8 @@ function fixture({
   applicationLoginBody = applicationLoginSuccess, storedApplicationToken,
   structureBody = structureSuccess, deviceModel = ' Pixel 8+ ', roomOrders = new Map(),
   deviceSceneBody = '{"ok":true}', deviceSceneStatus = 200, deviceOrders = new Map(),
-  eventsBody = '{"ok":true,"result":{"events":[]}}'
+  eventsBody = '{"ok":true,"result":{"events":[]}}', actionPreferences = new Map(),
+  raiseEventBody = '{"ok":true}'
 } = {}) {
   const calls = [];
   const loginCalls = [];
@@ -44,6 +45,7 @@ function fixture({
   const structureCalls = [];
   const deviceSceneCalls = [];
   const eventCalls = [];
+  const raiseEventCalls = [];
   const alerts = [];
   const probes = [];
   const prompts = [];
@@ -100,12 +102,18 @@ function fixture({
     requestEvents: async (url, fingerprint) => {
       assert.ok(applicationLoginCalls.length > eventCalls.length);
       eventCalls.push({ url, fingerprint });
-      return { status: 200, body: eventsBody };
+      return { status: 200, body: typeof eventsBody === 'function' ? eventsBody() : eventsBody };
+    },
+    requestRaiseEvent: async (url, fingerprint) => {
+      raiseEventCalls.push({ url, fingerprint });
+      return { status: 200, body: raiseEventBody };
     },
     loadRoomOrder: async (server) => roomOrders.get(server) ?? [],
     storeRoomOrder: async (server, order) => { roomOrders.set(server, order); },
     loadDeviceOrder: async (server, roomId) => deviceOrders.get(`${server}.${roomId}`) ?? [],
     storeDeviceOrder: async (server, roomId, order) => { deviceOrders.set(`${server}.${roomId}`, order); },
+    loadActionPreferences: async (server) => actionPreferences.get(server),
+    storeActionPreferences: async (server, preferences) => { actionPreferences.set(server, preferences); },
     showHttpError: (message) => alerts.push(message),
     logRegistrationSkipped: (reason) => skipped.push(reason),
     hasToken: async (server) => stored?.server === server,
@@ -116,7 +124,7 @@ function fixture({
 
   return {
     registration, calls, loginCalls, loginLogs, enableCalls, applicationLoginCalls, structureCalls, deviceSceneCalls,
-    eventCalls,
+    eventCalls, raiseEventCalls,
     alerts, probes, prompts, skipped, saved: () => saved, stored: () => stored
   };
 }
@@ -149,7 +157,7 @@ test('queries events using a fresh application session and preserves their names
     eventsBody: JSON.stringify({ result: { events: [...expected, { id: '1484640241', name: 'Unknown state' }] }, ok: true })
   });
 
-  assert.deepEqual(await registration.loadEvents(), expected);
+  assert.deepEqual(await registration.loadEvents(), expected.map((event) => ({ ...event, hidden: false })));
   assert.equal(eventCalls.length, 1);
   assert.equal(eventCalls[0].fingerprint, fingerprint);
   const url = new URL(eventCalls[0].url);
@@ -159,6 +167,111 @@ test('queries events using a fresh application session and preserves their names
     ['query', '/usr/events/*(id,name,disabled)'], ['token', applicationSessionToken]
   ]);
   assert.deepEqual(alerts, []);
+});
+
+const frostEvent = { id: '1484640238', name: 'set-Frost', disabled: false };
+const disabledEvent = { id: '1484640240', name: 'Clear frost mode', disabled: true };
+
+function raiseActionFixture(options) {
+  return fixture({
+    settings: { address, fingerprint, applicationTokenEnabled: true }, storedApplicationToken: token,
+    eventsBody: JSON.stringify({ ok: true, result: { events: [frostEvent, disabledEvent] } }),
+    ...options
+  });
+}
+
+test('raises the selected action with an encoded parameter and a fresh application-session token', async () => {
+  let loginCount = 0;
+  const { registration, raiseEventCalls, alerts } = raiseActionFixture({
+    applicationLoginBody: () => JSON.stringify({ ok: true, result: { token: `session+${++loginCount}` } })
+  });
+
+  await registration.loadEvents();
+  await registration.raiseAction(frostEvent.id);
+
+  const query = `name=highlevelevent&parameter=id%3D${frostEvent.id}&token=session%2B2`;
+  assert.deepEqual(raiseEventCalls, [{ url: `https://${address}:8080/json/event/raise?${query}`, fingerprint }]);
+  assert.deepEqual(alerts, []);
+});
+
+test('shows a rejected action through the shared error popup', async () => {
+  const { registration, alerts } = raiseActionFixture({
+    raiseEventBody: '{"ok":false,"message":"not logged in"}'
+  });
+  await registration.loadEvents();
+
+  await assert.rejects(registration.raiseAction(frostEvent.id), /not logged in/);
+  assert.deepEqual(alerts, ['not logged in']);
+});
+
+test('does not send requests for hidden or disabled actions', async () => {
+  const { registration, applicationLoginCalls, raiseEventCalls } = raiseActionFixture();
+  const actions = await registration.loadEvents();
+  await registration.saveActionPreferences(actions, [{ ...actions[0], hidden: true }, actions[1]]);
+
+  await assert.rejects(registration.raiseAction(frostEvent.id), /unavailable/);
+  await assert.rejects(registration.raiseAction(disabledEvent.id), /unavailable/);
+  assert.equal(applicationLoginCalls.length, 1);
+  assert.deepEqual(raiseEventCalls, []);
+});
+
+test('stores action order and visibility for its DSS, including actions temporarily absent', async () => {
+  const frost = { id: '1484640238', name: 'Frost', disabled: false };
+  const shade = { id: '1484640240', name: 'Shade', disabled: true };
+  const entry = { id: '1484640242', name: 'Entry', disabled: false };
+  let events = [frost, shade];
+  const options = {
+    settings: { address, fingerprint, applicationTokenEnabled: true }, storedApplicationToken: token,
+    actionPreferences: new Map(),
+    eventsBody: () => JSON.stringify({ ok: true, result: { events } })
+  };
+  const { registration } = fixture(options);
+  const original = await registration.loadEvents();
+  await registration.saveActionPreferences(original, [original[1], { ...original[0], hidden: true }]);
+
+  events = [entry, shade];
+  const restarted = fixture(options).registration;
+  const current = await restarted.loadEvents();
+  assert.deepEqual(current.map(({ id }) => id), [shade.id, entry.id]);
+  await restarted.saveActionPreferences(current, [...current].reverse());
+
+  events = [frost, shade, entry];
+  const restored = await restarted.loadEvents();
+  assert.deepEqual(restored, [
+    { ...entry, hidden: false }, { ...shade, hidden: false }, { ...frost, hidden: true }
+  ]);
+  await assert.rejects(restarted.saveActionPreferences(current, current), /action list changed/);
+  const anotherServer = fixture({ ...options, settings: { ...options.settings, address: '192.168.1.51' } }).registration;
+  assert.deepEqual(await anotherServer.loadEvents(), events.map((event) => ({ ...event, hidden: false })));
+
+  await restarted.saveActionPreferences(restored, restored.map((action) => ({ ...action, hidden: false })));
+  assert.deepEqual(await fixture(options).registration.loadEvents(), restored.map((action) => ({ ...action, hidden: false })));
+});
+
+test('restores explicit empty action slots after restart and removes deleted slots', async () => {
+  const first = { id: '1484640238', name: 'Frost', disabled: false };
+  const second = { id: '1484640240', name: 'Shade', disabled: false };
+  const third = { id: '1484640242', name: 'Entry', disabled: false };
+  let events = [first, second];
+  const options = {
+    settings: { address, fingerprint, applicationTokenEnabled: true }, storedApplicationToken: token,
+    actionPreferences: new Map(),
+    eventsBody: () => JSON.stringify({ ok: true, result: { events } })
+  };
+  const { registration } = fixture(options);
+  const original = await registration.loadEvents();
+  const [a, b] = original;
+  const layout = [null, b, { ...a, hidden: true }, null];
+  await registration.saveActionPreferences(original, layout);
+
+  events = [third, first, second];
+  const restarted = fixture(options).registration;
+  const restored = await restarted.loadEvents();
+  assert.deepEqual(restored, [...layout, { ...third, hidden: false }]);
+
+  const compact = restored.filter((item) => item !== null);
+  await restarted.saveActionPreferences(restored, compact);
+  assert.deepEqual(await fixture(options).registration.loadEvents(), compact);
 });
 
 test('shows the DSS error when the event query is rejected', async () => {

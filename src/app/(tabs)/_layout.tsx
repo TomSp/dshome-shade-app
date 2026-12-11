@@ -16,6 +16,7 @@ export default function TabLayout() {
   return (
     <Tabs
       screenOptions={{
+        title: APPLICATION_NAME,
         headerStyle: { backgroundColor: '#f4f3ed' },
         headerTintColor: '#182b24',
         headerShadowVisible: false,
@@ -36,12 +37,11 @@ export default function TabLayout() {
       }}
     >
       <Tabs.Screen name="index" options={{
-        title: APPLICATION_NAME,
         tabBarLabel: 'Rooms',
         tabBarIcon: ({ color }) => <Text accessible={false} allowFontScaling={false} style={[styles.tabIcon, { color }]}>▦</Text>
       }} />
       <Tabs.Screen name="actions" options={{
-        title: 'Actions',
+        tabBarLabel: 'Actions',
         tabBarIcon: ({ color }) => <Text accessible={false} allowFontScaling={false} style={[styles.tabIcon, { color }]}>▸</Text>
       }} />
     </Tabs>

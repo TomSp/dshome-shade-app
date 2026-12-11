@@ -13,6 +13,9 @@ export type DssSettings = {
 
 export type RegistrationSkipReason = 'no-address' | 'certificate-declined' | 'saved-token';
 export type DssEvent = Readonly<{ id: string; name: string; disabled: boolean }>;
+export type DssAction = DssEvent & Readonly<{ hidden: boolean }>;
+export type DssActionSlot = DssAction | null;
+export type ActionPreferences = Readonly<{ order: readonly (string | null)[]; hidden: readonly string[] }>;
 
 type Dependencies = {
   deviceModel?: string;
@@ -28,10 +31,13 @@ type Dependencies = {
   requestApartmentStructure(url: string, fingerprint: string): Promise<HttpResponse>;
   requestDeviceScene(url: string, fingerprint: string): Promise<HttpResponse>;
   requestEvents(url: string, fingerprint: string): Promise<HttpResponse>;
+  requestRaiseEvent(url: string, fingerprint: string): Promise<HttpResponse>;
   loadRoomOrder(server: string): Promise<readonly number[]>;
   storeRoomOrder(server: string, order: readonly number[]): Promise<void>;
   loadDeviceOrder(server: string, roomId: number): Promise<readonly string[]>;
   storeDeviceOrder(server: string, roomId: number, order: readonly string[]): Promise<void>;
+  loadActionPreferences(server: string): Promise<ActionPreferences | undefined>;
+  storeActionPreferences(server: string, preferences: ActionPreferences): Promise<void>;
   showHttpError(message: string): void;
   logRegistrationSkipped?(reason: RegistrationSkipReason): void;
   hasToken(server: string): Promise<boolean>;
@@ -97,6 +103,7 @@ export function createDssRegistration(dependencies: Dependencies) {
   let sessionToken: string | undefined;
   let rooms: readonly DssRoom[] = [];
   let roomServer: string | undefined;
+  let actionList: { server: string; items: readonly DssActionSlot[]; preferences?: ActionPreferences } | undefined;
   const roomDetails = new Map<number, DssRoomDetails>();
 
   function enqueue<T>(operation: () => Promise<T>): Promise<T> {
@@ -154,6 +161,7 @@ export function createDssRegistration(dependencies: Dependencies) {
         rooms = [];
         roomServer = undefined;
         roomDetails.clear();
+        actionList = undefined;
         await dependencies.saveSettings({ address });
       });
     },
@@ -202,6 +210,7 @@ export function createDssRegistration(dependencies: Dependencies) {
         rooms = [];
         roomServer = undefined;
         roomDetails.clear();
+        actionList = undefined;
 
         const model = dependencies.deviceModel?.trim();
         const applicationName = model && model.toLowerCase() !== 'unknown'
@@ -271,10 +280,72 @@ export function createDssRegistration(dependencies: Dependencies) {
         const token = await loginApplication(server);
         const query = encodeURIComponent('/usr/events/*(id,name,disabled)');
         const url = `${server.origin}/json/property/query?query=${query}&token=${encodeURIComponent(token)}`;
-        return requestJson(() => dependencies.requestEvents(url, server.fingerprint), readEvents, {
+        const events = await requestJson(() => dependencies.requestEvents(url, server.fingerprint), readEvents, {
           sensitiveValues: [token],
           rejectionMessage: 'The DSS rejected the event query.'
         });
+        const preferences = await dependencies.loadActionPreferences(server.id).catch(() => undefined);
+        const hidden = new Set(preferences?.hidden);
+        const remaining = new Map(events.map((event) => [event.id, { ...event, hidden: hidden.has(event.id) }]));
+        const items: DssActionSlot[] = [];
+        for (const id of preferences?.order ?? []) {
+          if (id === null) {
+            items.push(null);
+          } else {
+            const event = remaining.get(id);
+            if (event) items.push(event);
+            remaining.delete(id);
+          }
+        }
+        items.push(...remaining.values());
+        actionList = { server: server.id, items, preferences };
+        return items;
+      });
+    },
+
+    saveActionPreferences(original: readonly DssActionSlot[], items: readonly DssActionSlot[]) {
+      return enqueue(async () => {
+        if (actionList?.items !== original) {
+          throw new Error('The action list changed before your preferences could be saved.');
+        }
+        const eventIds = new Set(original.map((item) => item?.id));
+        const preferences = {
+          order: [
+            ...items.map((item) => item?.id ?? null),
+            ...(actionList.preferences?.order ?? []).filter((id) => id !== null && !eventIds.has(id))
+          ],
+          hidden: [
+            ...items.filter((item): item is DssAction => item?.hidden === true).map(({ id }) => id),
+            ...(actionList.preferences?.hidden ?? []).filter((id) => !eventIds.has(id))
+          ]
+        };
+        await dependencies.storeActionPreferences(actionList.server, preferences);
+        actionList = { ...actionList, items, preferences };
+        return items;
+      });
+    },
+
+    raiseAction(id: string) {
+      return enqueue(async () => {
+        if (!actionList?.items.some((action) => action?.id === id && !action.hidden && !action.disabled)) {
+          const error = new HttpError('This action is unavailable. Reopen Actions to refresh the list.');
+          dependencies.showHttpError(error.message);
+          throw error;
+        }
+
+        const server = await registeredServer(await dependencies.loadSettings());
+        const token = await loginApplication(server);
+        const parameter = encodeURIComponent(`id=${id}`);
+        const url = `${server.origin}/json/event/raise?name=highlevelevent&parameter=${parameter}&token=${encodeURIComponent(token)}`;
+        await requestJson(
+          () => dependencies.requestRaiseEvent(url, server.fingerprint),
+          (response) => {
+            if (!response || typeof response !== 'object' || !('ok' in response) || response.ok !== true) {
+              throw new HttpError('The DSS did not confirm the action.');
+            }
+          },
+          { sensitiveValues: [token], rejectionMessage: 'The DSS rejected the action.' }
+        );
       });
     },
 

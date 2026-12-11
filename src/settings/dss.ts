@@ -5,7 +5,7 @@ import { Alert, Platform } from 'react-native';
 import type { HttpResponse } from '../network/http';
 import { showHttpError } from '../network/httpAlert';
 import { DSS_ADDRESS_KEY, DSS_PORT } from './dssAddress';
-import { createDssRegistration, type DssSettings, type RegistrationSkipReason } from './dssRegistration';
+import { createDssRegistration, type ActionPreferences, type DssSettings, type RegistrationSkipReason } from './dssRegistration';
 
 type DssModule = {
   probeCertificate(address: string): Promise<string>;
@@ -17,6 +17,7 @@ type DssModule = {
   requestApartmentStructure(url: string, fingerprint: string): Promise<HttpResponse>;
   requestDeviceScene(url: string, fingerprint: string): Promise<HttpResponse>;
   requestEvents(url: string, fingerprint: string): Promise<HttpResponse>;
+  requestRaiseEvent(url: string, fingerprint: string): Promise<HttpResponse>;
   getApplicationToken(server: string): Promise<string | null>;
   hasToken(server: string): Promise<boolean>;
   storeToken(server: string, token: string): Promise<void>;
@@ -26,6 +27,19 @@ type DssModule = {
 
 const ROOM_ORDER_KEY = 'dshome-shade.room-order.';
 const DEVICE_ORDER_KEY = 'dshome-shade.device-order.';
+const ACTION_PREFERENCES_KEY = 'dshome-shade.action-preferences.';
+
+async function loadActionPreferences(server: string): Promise<ActionPreferences | undefined> {
+  const value = await AsyncStorage.getItem(ACTION_PREFERENCES_KEY + server);
+  const stored: unknown = value === null ? undefined : JSON.parse(value);
+  if (!stored || typeof stored !== 'object' || !('order' in stored) || !('hidden' in stored)) return undefined;
+  const { order, hidden } = stored;
+  if (!Array.isArray(order) || !Array.isArray(hidden)) return undefined;
+  return {
+    order: order.filter((id): id is string | null => id === null || typeof id === 'string'),
+    hidden: hidden.filter((id): id is string => typeof id === 'string')
+  };
+}
 
 async function loadDeviceOrder(server: string, roomId: number): Promise<readonly string[]> {
   const value = await AsyncStorage.getItem(`${DEVICE_ORDER_KEY}${server}.${roomId}`);
@@ -102,11 +116,14 @@ export const dssRegistration = createDssRegistration({
   requestApartmentStructure: (url, fingerprint) => nativeDss().requestApartmentStructure(url, fingerprint),
   requestDeviceScene: (url, fingerprint) => nativeDss().requestDeviceScene(url, fingerprint),
   requestEvents: (url, fingerprint) => nativeDss().requestEvents(url, fingerprint),
+  requestRaiseEvent: (url, fingerprint) => nativeDss().requestRaiseEvent(url, fingerprint),
   loadRoomOrder,
   storeRoomOrder: (server, order) => order.length
     ? AsyncStorage.setItem(ROOM_ORDER_KEY + server, JSON.stringify(order))
     : AsyncStorage.removeItem(ROOM_ORDER_KEY + server),
   loadDeviceOrder,
+  loadActionPreferences,
+  storeActionPreferences: (server, preferences) => AsyncStorage.setItem(ACTION_PREFERENCES_KEY + server, JSON.stringify(preferences)),
   storeDeviceOrder: (server, roomId, order) => {
     const key = `${DEVICE_ORDER_KEY}${server}.${roomId}`;
     return order.length ? AsyncStorage.setItem(key, JSON.stringify(order)) : AsyncStorage.removeItem(key);

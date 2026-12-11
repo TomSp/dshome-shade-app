@@ -17,28 +17,33 @@ export function ReorderButton({ label, onPress }: { label: string; onPress: () =
   );
 }
 
-export function ReorderToolbar({ saving, onReset, onCancel, onSave }: {
+export function ReorderToolbar({ saving, disabled = false, saveLabel = 'Save order', onReset, onCancel, onSave }: {
   saving: boolean;
-  onReset: () => void;
+  disabled?: boolean;
+  saveLabel?: string;
+  onReset?: () => void;
   onCancel: () => void;
   onSave: () => void;
 }) {
+  const unavailable = saving || disabled;
   return (
     <View style={styles.actions}>
-      <Pressable accessibilityRole="button" disabled={saving} onPress={onReset} style={styles.textAction}>
-        <Text style={styles.actionLabel}>Reset to alphabetical</Text>
-      </Pressable>
-      <Pressable accessibilityRole="button" disabled={saving} onPress={onCancel} style={styles.textAction}>
+      {onReset && (
+        <Pressable accessibilityRole="button" disabled={unavailable} onPress={onReset} style={styles.textAction}>
+          <Text style={styles.actionLabel}>Reset to alphabetical</Text>
+        </Pressable>
+      )}
+      <Pressable accessibilityRole="button" disabled={unavailable} onPress={onCancel} style={styles.textAction}>
         <Text style={styles.actionLabel}>Cancel</Text>
       </Pressable>
       <Pressable
         accessibilityRole="button"
-        accessibilityState={{ busy: saving, disabled: saving }}
-        disabled={saving}
+        accessibilityState={{ busy: saving, disabled: unavailable }}
+        disabled={unavailable}
         onPress={onSave}
-        style={[styles.save, saving && styles.disabled]}
+        style={[styles.save, unavailable && styles.disabled]}
       >
-        <Text style={styles.saveLabel}>{saving ? 'Saving…' : 'Save order'}</Text>
+        <Text style={styles.saveLabel}>{saving ? 'Saving…' : saveLabel}</Text>
       </Pressable>
     </View>
   );

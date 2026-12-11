@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { commandPressStyles, commandRipple } from '../../components/commandPressFeedback';
 import { deviceOrderKey, orderDevices, roomName, type DssDevice, type DssRoomDetails } from '../../rooms/dssRooms';
 import { ReorderArrows, ReorderButton, ReorderToolbar } from '../../rooms/ReorderControls';
 import { dssRegistration } from '../../settings/dss';
@@ -159,10 +160,14 @@ export default function RoomScreen() {
                       accessibilityLabel={`${label} — ${name}`}
                       accessibilityState={{ disabled: !dsuid }}
                       disabled={!dsuid}
+                      android_ripple={dsuid ? commandRipple : undefined}
                       onPress={() => {
                         if (dsuid) void dssRegistration.callDeviceScene(roomId, dsuid, sceneNumber).catch(() => undefined);
                       }}
-                      style={({ pressed }) => [styles.deviceButton, !dsuid && styles.disabled, pressed && styles.pressed]}
+                      style={({ pressed }) => [
+                        styles.deviceButton, commandPressStyles.clip,
+                        !dsuid && styles.disabled, !!dsuid && pressed && commandPressStyles.pressed
+                      ]}
                     >
                       <View style={styles[icon]} />
                     </Pressable>
@@ -204,7 +209,9 @@ const styles = StyleSheet.create({
   deviceButton: {
     alignItems: 'center',
     backgroundColor: '#edf2ee',
+    borderColor: 'transparent',
     borderRadius: 10,
+    borderWidth: 1,
     justifyContent: 'center',
     minHeight: 48,
     minWidth: 48
