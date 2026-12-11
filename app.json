@@ -4,7 +4,7 @@
     "slug": "dshome-shade-app",
     "scheme": "dshome-shade",
     "icon": "./assets/smart-blinds-icon-512.png",
-    "version": "0.3.1",
+    "version": "0.3.2",
     "platforms": [
       "android"
     ],
