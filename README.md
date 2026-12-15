@@ -1,5 +1,7 @@
 # ds Home Shade
 
+![ds Home Shade, shade controls for digitalSTROM, showing the Rooms screen](assets/presentation/play-store-feature-graphic.png)
+
 An Android project inspired by the shade controls in the legacy digitalSTROM dS Home Control app (`com.aizo.digitalstrom.control`). **Settings** saves the local digitalSTROM Server IP. On first connection, confirm the server certificate before the app requests an application token. After sign-in, the main screen lists rooms marked present by the DSS.
 
 See the [project specification](specs/spec.md) for current behavior, project structure, and build and release workflows.
