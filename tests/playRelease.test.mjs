@@ -8,7 +8,7 @@ import { promisify } from 'node:util';
 
 const execFileAsync = promisify(execFile);
 
-async function releaseFixture(t) {
+async function releaseFixture(t, { version = '0.3.1', mockUpload = false } = {}) {
   const tmp = mkdtempSync(join(tmpdir(), 'dshome-play-release-'));
   t.after(() => rmSync(tmp, { recursive: true, force: true }));
   const repo = join(tmp, 'repo');
@@ -29,18 +29,26 @@ async function releaseFixture(t) {
 
   mkdirSync(join(repo, 'scripts'), { recursive: true });
   mkdirSync(bin);
-  for (const script of ['release.sh', 'upload-play-store.sh']) {
-    copyFileSync(new URL(`../scripts/${script}`, import.meta.url), join(repo, 'scripts', script));
+  copyFileSync(new URL('../scripts/release.sh', import.meta.url), join(repo, 'scripts/release.sh'));
+  const uploadScript = join(repo, 'scripts/upload-play-store.sh');
+  if (mockUpload) {
+    writeFileSync(uploadScript, `#!/bin/sh
+if [ "$1" != --check ]; then
+  printf '%s\\n' play >> "$RELEASE_EVENTS_FILE"
+fi
+`, { mode: 0o755 });
+  } else {
+    copyFileSync(new URL('../scripts/upload-play-store.sh', import.meta.url), uploadScript);
   }
   writeFileSync(join(repo, '.gitignore'), 'build/\n');
-  writeFileSync(join(repo, 'package.json'), '{"version":"0.3.1"}\n');
-  writeFileSync(join(repo, 'package-lock.json'), '{"version":"0.3.1"}\n');
-  writeFileSync(join(repo, 'app.json'), '{"expo":{"version":"0.3.1","android":{"package":"berlin.spengler.dshome.shade.app"}}}\n');
+  writeFileSync(join(repo, 'package.json'), `{"version":"${version}"}\n`);
+  writeFileSync(join(repo, 'package-lock.json'), `{"version":"${version}","packages":{"":{"version":"${version}"}}}\n`);
+  writeFileSync(join(repo, 'app.json'), `{"expo":{"version":"${version}","android":{"package":"berlin.spengler.dshome.shade.app"}}}\n`);
   writeFileSync(key, JSON.stringify({ type: 'service_account', client_email: 'fixture@example.com', private_key: 'fixture-only' }));
   writeFileSync(join(repo, 'scripts/build-release.sh'), `#!/bin/sh
 set -eu
 mkdir -p build/artifacts
-printf 'fake apk' > build/artifacts/dshome-shade-release.apk
+node -p "require('./app.json').expo.version" > build/artifacts/dshome-shade-release.apk
 printf 'fake aab' > build/artifacts/dshome-shade-release.aab
 `, { mode: 0o755 });
   writeFileSync(join(bin, 'gh'), `#!/bin/sh
@@ -70,9 +78,9 @@ if (process.env.PLAY_TEST_FAILURE) {
   await git('commit', '-qm', 'Initial');
   return {
     git, key, repo,
-    async run(script, overrides = {}) {
+    async run(script, overrides = {}, args = []) {
       try {
-        const { stderr } = await execFileAsync(`./scripts/${script}`, [], { cwd: repo, env: { ...env, ...overrides } });
+        const { stderr } = await execFileAsync(`./scripts/${script}`, args, { cwd: repo, env: { ...env, ...overrides } });
         return { status: 0, stderr };
       } catch (error) {
         if (typeof error.code !== 'number') throw error;
@@ -104,6 +112,99 @@ test('uploads the signed AAB as a Google Play draft after the GitHub release', a
     '--skip_upload_apk': 'true', '--skip_upload_metadata': 'true', '--skip_upload_changelogs': 'true',
     '--skip_upload_images': 'true', '--skip_upload_screenshots': 'true'
   });
+});
+
+test('releases the configured version with --patch when its tag is available', async (t) => {
+  const fixture = await releaseFixture(t, { version: '0.4.0', mockUpload: true });
+
+  const result = await fixture.run('release.sh', {}, ['--patch']);
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(await fixture.git('ls-remote', 'origin', 'refs/tags/v0.4.0'), /refs\/tags\/v0.4.0$/);
+  assert.equal(JSON.parse(await fixture.git('show', 'origin/main:app.json')).expo.version, '0.4.1');
+});
+
+test('releases v0.4.1 with --patch when the configured v0.4.0 is tagged', async (t) => {
+  const fixture = await releaseFixture(t, { version: '0.4.0', mockUpload: true });
+  await fixture.git('tag', 'v0.4.0');
+
+  const result = await fixture.run('release.sh', {}, ['--patch']);
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(fixture.events(), 'github\nplay\n');
+  assert.match(await fixture.git('ls-remote', 'origin', 'refs/tags/v0.4.1'), /refs\/tags\/v0.4.1$/);
+  assert.equal(JSON.parse(await fixture.git('show', 'v0.4.1:app.json')).expo.version, '0.4.1');
+  assert.equal(JSON.parse(await fixture.git('show', 'v0.4.1:package.json')).version, '0.4.1');
+  const lock = JSON.parse(await fixture.git('show', 'v0.4.1:package-lock.json'));
+  assert.equal(lock.version, '0.4.1');
+  assert.equal(lock.packages[''].version, '0.4.1');
+  assert.equal(JSON.parse(await fixture.git('show', 'origin/main:app.json')).expo.version, '0.4.2');
+});
+
+test('advances past a remote tag and stops if the next patch is also tagged', async (t) => {
+  const fixture = await releaseFixture(t, { version: '0.4.0', mockUpload: true });
+  await fixture.git('push', 'origin', 'HEAD:refs/tags/v0.4.0');
+  await fixture.git('tag', 'v0.4.1');
+
+  const result = await fixture.run('release.sh', {}, ['--patch']);
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /Tag already exists locally: v0\.4\.1/);
+  assert.equal(JSON.parse(await fixture.git('show', 'HEAD:app.json')).expo.version, '0.4.0');
+  assert.equal(await fixture.git('status', '--porcelain'), '');
+  assert.equal(await fixture.git('ls-remote', 'origin', 'refs/heads/main'), '');
+});
+
+test('builds and tags v0.5.0 with --minor, then pushes 0.5.1', async (t) => {
+  const fixture = await releaseFixture(t, { version: '0.4.0', mockUpload: true });
+  await fixture.git('tag', 'v0.4.0');
+
+  const result = await fixture.run('release.sh', {}, ['--minor']);
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(readFileSync(join(fixture.repo, 'build/artifacts/dshome-shade-release.apk'), 'utf8').trim(), '0.5.0');
+  assert.match(await fixture.git('ls-remote', 'origin', 'refs/tags/v0.5.0'), /refs\/tags\/v0.5.0$/);
+  assert.equal(JSON.parse(await fixture.git('show', 'v0.5.0:app.json')).expo.version, '0.5.0');
+  assert.equal(JSON.parse(await fixture.git('show', 'origin/main:app.json')).expo.version, '0.5.1');
+  assert.equal(fixture.events(), 'github\nplay\n');
+});
+
+test('stops --minor before changing files when v0.5.0 already exists', async (t) => {
+  const fixture = await releaseFixture(t, { version: '0.4.0', mockUpload: true });
+  await fixture.git('push', 'origin', 'HEAD:refs/tags/v0.5.0');
+  const originalHead = await fixture.git('rev-parse', 'HEAD');
+
+  const result = await fixture.run('release.sh', {}, ['--minor']);
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /Tag already exists on origin: v0\.5\.0/);
+  assert.equal(await fixture.git('rev-parse', 'HEAD'), originalHead);
+  assert.equal(await fixture.git('status', '--porcelain'), '');
+  assert.equal(await fixture.git('ls-remote', 'origin', 'refs/heads/main'), '');
+});
+
+test('builds and tags v3.0.0 from 2.4.7 with --major, then pushes 3.0.1', async (t) => {
+  const fixture = await releaseFixture(t, { version: '2.4.7', mockUpload: true });
+
+  const result = await fixture.run('release.sh', {}, ['--major']);
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(readFileSync(join(fixture.repo, 'build/artifacts/dshome-shade-release.apk'), 'utf8').trim(), '3.0.0');
+  assert.match(await fixture.git('ls-remote', 'origin', 'refs/tags/v3.0.0'), /refs\/tags\/v3\.0\.0$/);
+  assert.equal(JSON.parse(await fixture.git('show', 'v3.0.0:app.json')).expo.version, '3.0.0');
+  assert.equal(JSON.parse(await fixture.git('show', 'v3.0.0:package.json')).version, '3.0.0');
+  const lock = JSON.parse(await fixture.git('show', 'v3.0.0:package-lock.json'));
+  assert.equal(lock.version, '3.0.0');
+  assert.equal(lock.packages[''].version, '3.0.0');
+  assert.equal(JSON.parse(await fixture.git('show', 'origin/main:app.json')).expo.version, '3.0.1');
+  assert.equal(fixture.events(), 'github\nplay\n');
+});
+
+test('stops --major before changing files when v1.0.0 already exists', async (t) => {
+  const fixture = await releaseFixture(t, { version: '0.4.0', mockUpload: true });
+  await fixture.git('push', 'origin', 'HEAD:refs/tags/v1.0.0');
+  const originalHead = await fixture.git('rev-parse', 'HEAD');
+
+  const result = await fixture.run('release.sh', {}, ['--major']);
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /Tag already exists on origin: v1\.0\.0/);
+  assert.equal(await fixture.git('rev-parse', 'HEAD'), originalHead);
+  assert.equal(await fixture.git('status', '--porcelain'), '');
+  assert.equal(await fixture.git('ls-remote', 'origin', 'refs/heads/main'), '');
 });
 
 test('reports Google Play failures and retries the existing bundle without another GitHub release', async (t) => {
