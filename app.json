@@ -25,7 +25,8 @@
           }
         }
       ],
-      "./plugins/withReleaseSigning"
+      "./plugins/withReleaseSigning",
+      "./plugins/withLogBoxWebViewDefaults"
     ],
     "experiments": {
       "typedRoutes": true

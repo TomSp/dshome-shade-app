@@ -44,6 +44,7 @@ native_signature() {
     "$ROOT_DIR/app.json" \
     "$ROOT_DIR/app.config.js" \
     "$ROOT_DIR/babel.config.js" \
+    "$ROOT_DIR/plugins/withLogBoxWebViewDefaults.js" \
     "$ROOT_DIR/modules/dss/expo-module.config.json" \
     "$ROOT_DIR/modules/dss/android/build.gradle" \
     2>/dev/null | sha256sum | awk '{print $1}'
